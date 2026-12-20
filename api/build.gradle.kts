@@ -73,4 +73,11 @@ publishing {
         mavenLocal()
     }
 }
-dependencies { compileOnly(libs.configurateHocon); compileOnly(libs.configurateExtraKotlin); testImplementation(libs.configurateHocon); testImplementation(libs.configurateExtraKotlin) }
+dependencies {
+    compileOnly(libs.configurateHocon)
+    compileOnly(libs.configurateExtraKotlin)
+    compileOnly(libs.tomlj)
+    testImplementation(libs.configurateHocon)
+    testImplementation(libs.configurateExtraKotlin)
+    testImplementation(libs.tomlj)
+}

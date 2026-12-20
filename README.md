@@ -29,7 +29,7 @@ HyperZoneLogin currently provides these authentication modules:
 |---|---|---|
 | Local / Offline accounts | `auth-offline` | Register, log in, change password, unregister, email recovery, optional short sessions, and optional TOTP 2FA |
 | Yggdrasil authentication | `auth-yggd` | Authenticate with Mojang-style or compatible Yggdrasil services, including configurable multiple entries |
-| Floodgate / Bedrock authentication | `auth-floodgate` | Recognize Floodgate players and treat Bedrock access as a trusted authentication channel |
+| Floodgate / Bedrock authentication | `auth-floodgate` | Recognize Floodgate players, treat Bedrock access as a trusted authentication channel, bridge Floodgate skins into the profile pipeline, and distinguish NetEase Bedrock via GeyserNetease marker |
 
 In other words, the project is suitable for networks that need one or more of the following:
 
@@ -45,7 +45,8 @@ Besides authentication, the repository also includes several supporting modules:
 |---|---|
 | `safe` | Entry-layer protection such as rate limiting, abnormal name checks, and temporary cooldowns |
 | `data-merge` | Migration tools for importing data from older systems such as MinecraftLink / legacy ML and AuthMe |
-| `profile-skin` | Skin extraction, repair, caching, and profile skin application for authenticated profiles |
+| `profile-skin` | Skin extraction, repair, caching, and profile skin application for authenticated profiles (including Floodgate/Bedrock textures) |
+| `ipjoin-broadcast` | Looks up a player's IP location on game-area entry and broadcasts it with the login method to game-area players (embedded from the former standalone plugin) |
 
 ## Documentation
 
@@ -63,6 +64,7 @@ For module-specific details, see the READMEs inside:
 - [`safe`](./subplugin/safe/README.md)
 - [`data-merge`](./subplugin/data-merge/README.md)
 - [`profile-skin`](./subplugin/profile-skin/README.md)
+- [`ipjoin-broadcast`](./subplugin/ipjoin-broadcast/README.md)
 
 ## Community
 

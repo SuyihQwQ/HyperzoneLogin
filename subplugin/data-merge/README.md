@@ -17,8 +17,8 @@ Data Merge 模块 (hzl-data-merge)
   - `MlDataMigrator` 处理 ML（MinecraftLink / 旧版）到目标模型的迁移；
   - `AmDataMigrator` 处理 AuthMe 数据到目标模型的迁移（包含对密码格式的兼容检测与转换）。
 - 配置：
-  - 模块在数据目录下创建 `merge/merge-ml.conf` 与 `merge/merge-am.conf`（HOCON），首次创建时会生成带注释的默认配置文件并提示修改；
-  - 使用 Configurate HOCON loader，并在首次创建时保存默认文件。
+  - 模块在数据目录下创建 `data-merge/multilogin.toml` 与 `data-merge/authme.toml`（TOML），首次创建时会生成带注释的默认配置文件并提示修改；
+  - 使用统一 TOML 配置加载器（`ConfigLoader`），并在首次创建时保存带注释的默认文件。
 - 命令：
   - 注册 `/hzl-merge` 管理命令，支持子命令 `ml` 和 `am`，执行相应的迁移并返回迁移摘要；
   - 迁移过程会输出日志（分别写入 `merge-ml.log` 或 `merge-am.log`，并在命令完成后提示）。
@@ -26,9 +26,9 @@ Data Merge 模块 (hzl-data-merge)
 可用命令
 --------
 - /hzl-merge ml
-  - 说明：运行 ML 数据迁移（会读取 `merge/merge-ml.conf`）。
+  - 说明：运行 ML 数据迁移（会读取 `data-merge/multilogin.toml`）。
 - /hzl-merge am
-  - 说明：运行 AuthMe 数据迁移（会读取 `merge/merge-am.conf`）。
+  - 说明：运行 AuthMe 数据迁移（会读取 `data-merge/authme.toml`）。
 
 权限（Permission）
 -------------------

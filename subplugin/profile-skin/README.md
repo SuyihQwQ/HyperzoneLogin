@@ -16,12 +16,14 @@
 - 在 `PlayerFinishConfigurationEvent` 后根据最近缓存的 self `textures` 再 replay 一次 self `ADD_PLAYER`，避免 vanilla 客户端切换 configuration 生命周期后丢失自己的皮肤资料
 - 监听 `ServerLoginSuccessEvent`，把登录成功包 UUID 改写职责从核心转移到皮肤修复模块
 - 在 `ToBackendPacketReplacer` 与 `GameProfileRequestEvent` 的最终替换阶段，通过 `ProfilePropertiesApplyEvent` 将缓存后的 `textures` 注入最终档案
+- 支持 Floodgate/Bedrock 皮肤（`entryId=floodgate`）：默认按受信任上游签名纹理处理（不调用 MineSkin 修复），写入 `skin_cache` 与内存缓存；玩家已进入游戏区时通过 `UpsertPlayerInfoPacket` / `LegacyPlayerListItemPacket` 向在线玩家广播刷新
+- 核心 `ProfilePropertiesApplySupport` 会合并代理玩家档案上已有的 `properties`（如 Floodgate 写入的 `textures`），避免重建档案时丢失
 
 ## 配置文件
 
 模块启动后会在主插件数据目录下生成：
 
-- `profile-skin.conf`
+- `profile-skin.toml`
 
 主要配置项：
 

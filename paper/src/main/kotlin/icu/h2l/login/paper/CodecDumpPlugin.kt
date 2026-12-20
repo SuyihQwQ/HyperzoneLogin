@@ -41,8 +41,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Paper 服务端插件：把原版 RegistryAccess 的 registry codec + tags 导出成 backend-hzlimbo 需要的
- * SNBT 文本（codec_<key>.snbt / tags_<key>.snbt）。
+ * Paper 服务端插件：把原版 RegistryAccess 的 registry codec + tags 导出成 HZL limbo 协议研究/扩展所需的
+ * SNBT 文本（codec_<key>.snbt / tags_<key>.snbt）。当前内置 HzLimbo 已移除，本工具保留用于协议导出。
  *
  * Paper 的注册表集合与原版不一致（会多出 `paper:` 命名空间的内容，以及 `worldgen/block_state_provider`），
  * 这里在导出时把这些 Paper 专属内容过滤掉，保证与原版客户端兼容。
@@ -96,7 +96,7 @@ class CodecDumpPlugin : JavaPlugin() {
         logger.info("[codecgen] dumped codec_$key.snbt (${Files.size(codecOut)}B) + tags_$key.snbt (${Files.size(tagsOut)}B) to $outputDir")
     }
 
-    /** 依据协议号映射 codec 资源键，与 backend-hzlimbo 的 ProtocolVersions.codecKey 保持一致。 */
+    /** 依据协议号映射 codec 资源键（与旧版 backend-hzlimbo 的 ProtocolVersions.codecKey 保持一致）。 */
     private fun codecKey(protocol: Int): String = when {
         protocol >= 777 -> "26_3"
         protocol >= 776 -> "26_2"
@@ -191,7 +191,7 @@ class CodecDumpPlugin : JavaPlugin() {
     private fun isAllowedRegistry(name: String): Boolean =
         !name.startsWith("paper:") && name != "minecraft:worldgen/block_state_provider"
 
-    /** tags 额外排除 worldgen 系列（除 biome），与 backend-hzlimbo 的过滤一致。 */
+    /** tags 额外排除 worldgen 系列（除 biome），与旧版 backend-hzlimbo 的过滤一致。 */
     private fun isAllowedTagRegistry(name: String): Boolean {
         if (name.startsWith("paper:")) return false
         return !name.startsWith("minecraft:worldgen/") || name == "minecraft:worldgen/biome"

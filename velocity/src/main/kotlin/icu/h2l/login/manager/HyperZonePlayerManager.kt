@@ -80,16 +80,20 @@ object HyperZonePlayerManager : HyperZonePlayerAccessor {
             ?: throw IllegalStateException("未找到对应的 HyperZonePlayer：channel=$channel")
     }
 
-    fun getByChannelOrNull(channel: Channel): VelocityHyperZonePlayer? {
+    override fun getByChannelOrNull(channel: Channel): VelocityHyperZonePlayer? {
         return playersByChannel[channel]
     }
 
     fun remove(player: Player) {
         val channel = player.getChannel()
-        HyperZoneLoginMain.getInstance().loginManager.clearCredentialsByChannel(channel)
+        val main = HyperZoneLoginMain.getInstance()
+        main.loginManager.clearCredentialsByChannel(channel)
         playersByChannel.remove(channel)?.let { removedPlayer ->
             runCatching {
-                HyperZoneLoginMain.getInstance().userService.clear(removedPlayer)
+                main.loginManager.onPlayerDisconnected(removedPlayer)
+            }
+            runCatching {
+                main.userService.clear(removedPlayer)
             }
         }
     }

@@ -30,6 +30,15 @@ interface HyperZoneNet {
     /** 后端连接 handler 注册器。 */
     val backendChannelHandlers: BackendChannelHandlerRegistry
 
+    /**
+     * 客户端连接 handler 注册器（挂在 Velocity `"handler"` 之前）。
+     *
+     * 默认返回 [ClientChannelHandlerRegistry.UNSUPPORTED]，便于旧实现保持二进制兼容；
+     * 支持客户端注入的运行时（核心）会覆盖为真实注册器。
+     */
+    val clientChannelHandlers: ClientChannelHandlerRegistry
+        get() = ClientChannelHandlerRegistry.UNSUPPORTED
+
     companion object {
         /** 无网络注入能力时的空实现。 */
         val UNSUPPORTED: HyperZoneNet = object : HyperZoneNet {

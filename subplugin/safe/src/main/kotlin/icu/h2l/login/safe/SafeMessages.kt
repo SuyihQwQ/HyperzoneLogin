@@ -21,6 +21,7 @@
 
 package icu.h2l.login.safe
 
+import com.velocitypowered.api.command.CommandSource
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageServiceProvider
 import net.kyori.adventure.text.Component
@@ -28,60 +29,70 @@ import net.kyori.adventure.text.Component
 object SafeMessages {
     private const val NAMESPACE = "safe"
 
-    fun usernameLengthInvalid(): Component = render("username.length-invalid")
-    fun usernameWhitespaceInvalid(): Component = render("username.whitespace-invalid")
-    fun usernamePatternInvalid(): Component = render("username.pattern-invalid")
+    fun usernameLengthInvalid(source: CommandSource? = null): Component = render(source, "username.length-invalid")
+    fun usernameWhitespaceInvalid(source: CommandSource? = null): Component = render(source, "username.whitespace-invalid")
+    fun usernamePatternInvalid(source: CommandSource? = null): Component = render(source, "username.pattern-invalid")
 
-    fun entryRejected(reason: Component): Component {
-        return HyperZoneMessageServiceProvider.get().render(
-            "$NAMESPACE.entry-rejected",
-            HyperZoneMessagePlaceholder.component("reason", reason)
-        )
-    }
-
-    fun authFailureCooldown(seconds: Long): Component {
-        return render("auth-failure-cooldown",
-            HyperZoneMessagePlaceholder.text("seconds", seconds)
-        )
-    }
-
-    fun ipCooldown(seconds: Long): Component {
-        return render("ip-cooldown",
-            HyperZoneMessagePlaceholder.text("seconds", seconds)
-        )
-    }
-
-    fun globalRateLimited(strictMode: Boolean): Component {
+    fun entryRejected(reason: Component, source: CommandSource? = null): Component {
         return render(
-            if (strictMode) "global-rate-limited.strict" else "global-rate-limited.normal"
+            source,
+            "entry-rejected",
+            HyperZoneMessagePlaceholder.component("reason", reason),
         )
     }
 
-    fun ipRateLimited(seconds: Long?): Component {
+    fun authFailureCooldown(seconds: Long, source: CommandSource? = null): Component {
+        return render(
+            source,
+            "auth-failure-cooldown",
+            HyperZoneMessagePlaceholder.text("seconds", seconds),
+        )
+    }
+
+    fun ipCooldown(seconds: Long, source: CommandSource? = null): Component {
+        return render(
+            source,
+            "ip-cooldown",
+            HyperZoneMessagePlaceholder.text("seconds", seconds),
+        )
+    }
+
+    fun globalRateLimited(strictMode: Boolean, source: CommandSource? = null): Component {
+        return render(
+            source,
+            if (strictMode) "global-rate-limited.strict" else "global-rate-limited.normal",
+        )
+    }
+
+    fun ipRateLimited(seconds: Long?, source: CommandSource? = null): Component {
         return if (seconds != null) {
-            render("ip-rate-limited.cooldown",
-                HyperZoneMessagePlaceholder.text("seconds", seconds)
+            render(
+                source,
+                "ip-rate-limited.cooldown",
+                HyperZoneMessagePlaceholder.text("seconds", seconds),
             )
         } else {
-            render("ip-rate-limited.normal")
+            render(source, "ip-rate-limited.normal")
         }
     }
 
-    fun ipRateLimitedStrict(): Component {
-        return render("ip-rate-limited.strict")
+    fun ipRateLimitedStrict(source: CommandSource? = null): Component {
+        return render(source, "ip-rate-limited.strict")
     }
 
-    fun ipConcurrentLimitReached(max: Int): Component {
-        return render("ip-concurrent-limit",
-            HyperZoneMessagePlaceholder.text("max", max)
+    fun ipConcurrentLimitReached(max: Int, source: CommandSource? = null): Component {
+        return render(
+            source,
+            "ip-concurrent-limit",
+            HyperZoneMessagePlaceholder.text("max", max),
         )
     }
 
     private fun render(
+        source: CommandSource?,
         key: String,
-        vararg placeholders: HyperZoneMessagePlaceholder
+        vararg placeholders: HyperZoneMessagePlaceholder,
     ): Component {
-        return HyperZoneMessageServiceProvider.get().render("$NAMESPACE.$key", *placeholders)
+        return HyperZoneMessageServiceProvider.get().render(source, "$NAMESPACE.$key", *placeholders)
     }
 }
-

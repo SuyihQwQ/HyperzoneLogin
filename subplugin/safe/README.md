@@ -10,7 +10,7 @@ Safe 模块 (hzl-safe)
 - 基于 `OpenPreLoginEvent` 的全局连接频率限制
 - 基于 `OpenPreLoginEvent` 的同 IP 连接频率限制
 - 用户名长度 / 字符集 / 去空白基础校验
-- 通过 `safe.conf` 配置开关与阈值
+- 通过 `safe.toml` 配置开关与阈值
 
 增强能力
 --------
@@ -24,6 +24,6 @@ Safe 模块 (hzl-safe)
 - 本模块是独立 Velocity 子插件，需要与主插件 `hyperzonelogin` 一起放入 `plugins/`。
 - 当前实现为单机内存限流，不跨代理同步。
 - 若需更强的 anti-bot（如验证码、指纹、外部黑名单、Redis 共享封禁），建议在此模块继续扩展。
-- `safe.conf` 中可分别调整普通模式限流、IP 冷却、strict mode 触发与恢复参数。
-- `safe.conf` 也可调整认证失败联动冷却参数；当前 `auth-offline` 与 `auth-yggd` 已接入统一失败事件。
+- `safe.toml` 中可分别调整普通模式限流、IP 冷却、strict mode 触发与恢复参数。
+- `safe.toml` 也可调整认证失败联动冷却参数；当前 `auth-offline` 与 `auth-yggd` 已接入统一失败事件。
 

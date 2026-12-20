@@ -22,13 +22,20 @@
 package icu.h2l.login.safe
 
 import icu.h2l.api.HyperZoneApi
+import icu.h2l.api.config.HZLConfig
+import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
+import icu.h2l.login.safe.config.HZLConfigSafeSettingsProvider
+import icu.h2l.login.safe.config.SafeConfig
 import icu.h2l.login.safe.config.SafeConfigLoader
 import icu.h2l.login.safe.listener.AuthFailureGuardListener
+import icu.h2l.login.safe.listener.BypassGuardListener
 import icu.h2l.login.safe.listener.PreLoginGuardListener
 import icu.h2l.login.safe.service.ConnectionRateLimiter
+import icu.h2l.login.safe.service.EntryGuard
+import icu.h2l.login.safe.service.GuardedChannels
 import icu.h2l.login.safe.service.IpCooldownManager
 import icu.h2l.login.safe.service.IpConcurrentOnlineGuard
 import icu.h2l.login.safe.service.StrictModeController
@@ -37,49 +44,76 @@ import icu.h2l.login.safe.service.UsernameValidator
 class SafeSubModule : HyperSubModule {
     override fun register(api: HyperZoneApi) {
         HyperZoneModuleMessageResources.copyBundledLocales(api.dataDirectory, "safe", javaClass.classLoader)
-        val config = SafeConfigLoader.load(api.dataDirectory)
+        // 先通过统一 ConfigLoader 创建/补齐 safe.toml（含注释翻译），再注册 HZLConfig 供热重载读取。
+        SafeConfigLoader.load(api.dataDirectory)
+        val configAccess = object : HZLConfig<SafeConfig>(
+            api.dataDirectory,
+            "safe.toml",
+            { SafeConfig() },
+        ) {}
+        configAccess.reload()
+        HZLConfigRegistry.register("safe", configAccess)
+
+        val settings = HZLConfigSafeSettingsProvider(configAccess)
         val logger = java.util.logging.Logger.getLogger("hzl-safe")
+
+        val globalRateLimiter = ConnectionRateLimiter(
+            settings = { settings.current().globalRateLimit },
+            protectedKeys = setOf(ConnectionRateLimiter.GLOBAL_KEY),
+        )
+        val ipRateLimiter = ConnectionRateLimiter(
+            settings = { settings.current().ipRateLimit },
+        )
+        val strictGlobalRateLimiter = ConnectionRateLimiter(
+            settings = { settings.current().strictGlobalRateLimit },
+            protectedKeys = setOf(ConnectionRateLimiter.GLOBAL_KEY),
+        )
+        val strictIpRateLimiter = ConnectionRateLimiter(
+            settings = { settings.current().strictIpRateLimit },
+        )
+        val ipCooldownManager = IpCooldownManager(
+            settings = { settings.current().ipCooldown },
+        )
         val authFailureCooldownManager = IpCooldownManager(
-            enabled = config.authFailure.enabled,
-            windowSeconds = config.authFailure.windowSeconds,
-            triggerAttempts = config.authFailure.triggerAttempts,
-            cooldownSeconds = config.authFailure.cooldownSeconds
+            settings = { settings.current().authFailure },
         )
-        val listener = PreLoginGuardListener(
-            config = config,
-            globalRateLimiter = ConnectionRateLimiter(config.globalRateLimit.windowSeconds, config.globalRateLimit.maxAttempts),
-            ipRateLimiter = ConnectionRateLimiter(config.ipRateLimit.windowSeconds, config.ipRateLimit.maxAttempts),
-            strictGlobalRateLimiter = ConnectionRateLimiter(
-                config.strictMode.globalRateLimit.windowSeconds,
-                config.strictMode.globalRateLimit.maxAttempts
-            ),
-            strictIpRateLimiter = ConnectionRateLimiter(
-                config.strictMode.ipRateLimit.windowSeconds,
-                config.strictMode.ipRateLimit.maxAttempts
-            ),
-            ipCooldownManager = IpCooldownManager(
-                enabled = config.ipCooldown.enabled,
-                windowSeconds = config.ipCooldown.windowSeconds,
-                triggerAttempts = config.ipCooldown.triggerAttempts,
-                cooldownSeconds = config.ipCooldown.cooldownSeconds
-            ),
+        val strictModeController = StrictModeController(
+            settings = { settings.current().strictMode },
+            logger = logger,
+        )
+        val usernameValidator = UsernameValidator(
+            settings = { settings.current().username },
+        )
+        val ipConcurrentGuard = IpConcurrentOnlineGuard(
+            settings = { settings.current().ipLimit },
+        )
+        val guardedChannels = GuardedChannels()
+        val entryGuard = EntryGuard(
+            settings = settings,
+            globalRateLimiter = globalRateLimiter,
+            ipRateLimiter = ipRateLimiter,
+            strictGlobalRateLimiter = strictGlobalRateLimiter,
+            strictIpRateLimiter = strictIpRateLimiter,
+            ipCooldownManager = ipCooldownManager,
             authFailureCooldownManager = authFailureCooldownManager,
-            strictModeController = StrictModeController(
-                enabled = config.strictMode.enabled,
-                windowSeconds = config.strictMode.windowSeconds,
-                triggerAttempts = config.strictMode.triggerAttempts,
-                recoverAfterSeconds = config.strictMode.recoverAfterSeconds,
-                logger = logger
-            ),
-            usernameValidator = UsernameValidator(config.username),
-            ipConcurrentGuard = IpConcurrentOnlineGuard(
-                enabled = config.ipLimit.enable,
-                maxConcurrent = config.ipLimit.max
-            )
+            strictModeController = strictModeController,
+            usernameValidator = usernameValidator,
+            ipConcurrentGuard = ipConcurrentGuard,
+            logger = logger,
         )
-        api.proxy.eventManager.register(api, listener)
+
+        api.proxy.eventManager.register(api, PreLoginGuardListener(entryGuard, guardedChannels, ipConcurrentGuard))
         api.proxy.eventManager.register(api, AuthFailureGuardListener(authFailureCooldownManager, logger))
-        info { "SafeSubModule 已加载，入口层安全防护已启用" }
+        api.proxy.eventManager.register(
+            api,
+            BypassGuardListener(
+                playerAccessor = api.hyperZonePlayers,
+                guardedChannels = guardedChannels,
+                entryGuard = entryGuard,
+                settings = settings,
+                ipConcurrentGuard = ipConcurrentGuard,
+            ),
+        )
+        info { "SafeSubModule 已加载，入口层安全防护已启用（支持配置热重载与 Floodgate/在线模式兜底防护）" }
     }
 }
-

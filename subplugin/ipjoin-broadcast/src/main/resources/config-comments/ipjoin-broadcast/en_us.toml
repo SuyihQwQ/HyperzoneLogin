@@ -1,0 +1,6 @@
+# IpJoinBroadcastConfig
+"config.ipjoin.cache" = "In-memory cache for IP location lookups"
+"config.ipjoin.cache.ttl-seconds" = "Cache lifetime in seconds; 0 disables caching"
+"config.ipjoin.location" = "Location text formatting"
+"config.ipjoin.location.format" = "Location text template; use {placeholder} to reference fields defined in location.fields below"
+"config.ipjoin.location.fields" = "Placeholder -> JSON path in the uapis.cn response (dot separated); defaults to the region field, e.g. region = \"region\" or province = \"province\""

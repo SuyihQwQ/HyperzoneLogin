@@ -29,6 +29,7 @@ import icu.h2l.api.log.info
 import icu.h2l.login.auth.offline.config.AuthOfflineConfigLoader
 import icu.h2l.login.auth.offline.type.OfflineUUIDType
 import icu.h2l.login.auth.offline.util.ExtraUuidUtils
+import java.util.Locale
 
 class OfflinePreLoginListener {
     @Subscribe
@@ -41,14 +42,32 @@ class OfflinePreLoginListener {
         val cfg = AuthOfflineConfigLoader.getConfig().match
         if (!cfg.enable) return
 
-        val offlineHost = cfg.hostMatch.start.any { it.startsWith(host) }
+        val offlineHost = matchesOfflineHost(host, cfg.hostMatch.start)
         if (offlineHost) {
             info { "匹配到离线 host 玩家: $name" }
         }
         val offlineUUIDType = ExtraUuidUtils.matchType(uuid, name)
-
-        event.isOnline = !(offlineUUIDType != OfflineUUIDType.UNKNOWN || offlineHost)
+        val offlineMatch = offlineHost || offlineUUIDType != OfflineUUIDType.UNKNOWN
+        if (offlineMatch) {
+            event.isOnline = false
+        }
         info { "传入 UUID 信息玩家: $name UUID:$uuid 类型: $offlineUUIDType 在线:${event.isOnline}" }
+    }
+
+    /**
+     * 判断连接 Host 是否以配置中的任一离线前缀开头（大小写不敏感）。
+     *
+     * 注意参数顺序必须是 `host.startsWith(prefix)`，不能反过来用配置前缀去匹配 Host。
+     */
+    private fun matchesOfflineHost(host: String, prefixes: List<String>): Boolean {
+        val normalizedHost = host.trim().lowercase(Locale.ROOT)
+        if (normalizedHost.isEmpty()) {
+            return false
+        }
+        return prefixes.any { prefix ->
+            val normalizedPrefix = prefix.trim().lowercase(Locale.ROOT)
+            normalizedPrefix.isNotEmpty() && normalizedHost.startsWith(normalizedPrefix)
+        }
     }
 }
 

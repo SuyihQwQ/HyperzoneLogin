@@ -21,8 +21,9 @@
 
 package icu.h2l.login.safe.service
 
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
+import icu.h2l.login.safe.config.ConcurrentLimitSettings
+import io.netty.channel.Channel
+import java.util.HashMap
 
 /**
  * 同 IP 同时在线会话限制。
@@ -34,39 +35,77 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 设计约定：
  * - 槽位按 [channelId]（连接粒度）占用与释放，这样同一 IP 的多个连接可互相独立释放；
- * - [release] 是幂等的：对一个未占用的 [channelId] 调用不会造成重复释放；
- * - 计数用 [AtomicInteger] 保证跨事件循环线程的原子性；
- * - [maxConcurrent] 为 0 表示不限制。
+ * - 传入 [Channel] 时由 guard 自身监听 `closeFuture` 自动释放槽位，不再依赖
+ *   `DisconnectEvent` 是否触发或监听器能否拿到 channel；同时会在计数前清理已关闭连接
+ *   的残留记录，避免“服里没人却提示同 IP 达到上限”；
+ * - 同一连接（相同 `channelId` 或相同 [Channel] 实例）重复预约是幂等的，不会重复计数，
+ *   也不会因不同监听路径的 IP 文本差异而误判为超限；
+ * - 所有状态在同一把锁内原子更新；[release] 对未占用或重复释放的 `channelId` 幂等；
+ * - `maxConcurrent` 为 0 表示不限制；配置每次从 [settings] 读取，支持热重载；
+ * - 即使当前配置已禁用并发限制，[release] 仍会释放此前已占用的槽位，避免热重载切换后泄漏。
  */
 class IpConcurrentOnlineGuard(
-    private val enabled: Boolean,
-    private val maxConcurrent: Int
+    private val settings: () -> ConcurrentLimitSettings,
 ) {
-    /** 每个连接占用的并发槽位记录：channelId -> IP。 */
-    private val reservationByChannel = ConcurrentHashMap<String, String>()
+    private data class Reservation(
+        val ip: String,
+        val channel: Channel?,
+    )
+
+    private val lock = Any()
+    /** 每个连接占用的并发槽位记录：channelId -> 预约信息。 */
+    private val reservationByChannel = HashMap<String, Reservation>()
 
     /** 每个 IP 当前的并发槽位计数。 */
-    private val countByIp = ConcurrentHashMap<String, AtomicInteger>()
+    private val countByIp = HashMap<String, Int>()
+
+    constructor(enabled: Boolean, maxConcurrent: Int) : this({
+        ConcurrentLimitSettings(enabled = enabled, max = maxConcurrent)
+    })
 
     /**
      * 尝试为指定 IP 占用一个并发槽位。
      *
      * @param ip 玩家来源 IP
-     * @param channelId 当前连接的唯一标识（如 Netty channel id），用于断开时释放
-     * @return 是否占用成功。`false` 表示该 IP 已达到 [maxConcurrent] 上限，连接应被拒绝。
+     * @param channelId 当前连接的唯一标识（建议使用 Netty channel 的 long text id）
+     * @param channel 当前连接；提供后会监听其关闭并自动释放槽位
+     * @return 是否占用成功。`false` 表示该 IP 已达到 `maxConcurrent` 上限，连接应被拒绝。
      */
-    fun tryReserve(ip: String, channelId: String): Boolean {
-        if (!enabled || maxConcurrent <= 0) {
+    fun tryReserve(ip: String, channelId: String, channel: Channel? = null): Boolean {
+        val current = settings()
+        if (!current.enabled || current.max <= 0) {
             return true
         }
-        val counter = countByIp.computeIfAbsent(ip) { AtomicInteger(0) }
-        // 原子地“加一后判断是否超限”；超限则回退本次加一，避免占用后又被拒绝导致计数泄漏。
-        val current = counter.incrementAndGet()
-        if (current > maxConcurrent) {
-            counter.decrementAndGet()
-            return false
+        val normalizedIp = SafeIpUtil.normalize(ip)
+        // 连接已关闭：无需占用槽位，也不要因此误报上限（调用方随后会因连接关闭而失败）。
+        if (channel != null && !channel.isOpen) {
+            return true
         }
-        reservationByChannel[channelId] = ip
+
+        var reserved = false
+        synchronized(lock) {
+            pruneClosedLocked()
+            // 同一连接重复预约：不重复占用槽位，也不因 IP 文本格式差异而拒绝。
+            if (reservationByChannel.containsKey(channelId)) {
+                return true
+            }
+            // 兜底：同一 Channel 实例可能被不同监听路径以不同 channelId 重复预约，按连接去重。
+            if (channel != null && reservationByChannel.values.any { it.channel === channel }) {
+                return true
+            }
+            val currentCount = countByIp[normalizedIp] ?: 0
+            if (currentCount >= current.max) {
+                return false
+            }
+            reservationByChannel[channelId] = Reservation(normalizedIp, channel)
+            countByIp[normalizedIp] = currentCount + 1
+            reserved = true
+        }
+
+        if (reserved && channel != null) {
+            // 监听关闭自动释放；若 channel 在注册前已关闭，closeFuture 的 listener 会立即执行。
+            channel.closeFuture().addListener { release(channelId) }
+        }
         return true
     }
 
@@ -76,18 +115,52 @@ class IpConcurrentOnlineGuard(
      * 幂等：对同一 [channelId] 重复调用不会造成重复释放。
      */
     fun release(channelId: String) {
-        if (!enabled) {
-            return
-        }
-        val ip = reservationByChannel.remove(channelId) ?: return
-        val counter = countByIp[ip] ?: return
-        counter.decrementAndGet()
-        // 计数回零时清理，避免长期运行后内存中残留大量空键。
-        if (counter.get() <= 0) {
-            countByIp.remove(ip, counter)
+        synchronized(lock) {
+            val reservation = reservationByChannel.remove(channelId) ?: return
+            decrementLocked(reservation.ip)
         }
     }
 
     /** 当前 IP 已占用的并发槽位数，供日志或监控使用。 */
-    fun currentCount(ip: String): Int = countByIp[ip]?.get() ?: 0
+    fun currentCount(ip: String): Int {
+        val normalizedIp = SafeIpUtil.normalize(ip)
+        return synchronized(lock) {
+            pruneClosedLocked()
+            countByIp[normalizedIp] ?: 0
+        }
+    }
+
+    /** 当前已占用的槽位总数，供测试/诊断使用。 */
+    internal fun totalReserved(): Int = synchronized(lock) {
+        pruneClosedLocked()
+        reservationByChannel.size
+    }
+
+    /** 指定连接是否仍持有槽位，供测试/诊断使用。 */
+    internal fun isReserved(channelId: String): Boolean = synchronized(lock) {
+        pruneClosedLocked()
+        reservationByChannel.containsKey(channelId)
+    }
+
+    private fun pruneClosedLocked() {
+        if (reservationByChannel.isEmpty()) return
+        val iterator = reservationByChannel.entries.iterator()
+        while (iterator.hasNext()) {
+            val reservation = iterator.next().value
+            val channel = reservation.channel ?: continue
+            if (!channel.isOpen) {
+                iterator.remove()
+                decrementLocked(reservation.ip)
+            }
+        }
+    }
+
+    private fun decrementLocked(ip: String) {
+        val currentCount = countByIp[ip] ?: return
+        if (currentCount <= 1) {
+            countByIp.remove(ip)
+        } else {
+            countByIp[ip] = currentCount - 1
+        }
+    }
 }

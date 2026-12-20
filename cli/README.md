@@ -39,8 +39,8 @@ This will:
 4. Generate startup scripts for both Windows and Linux/Mac
 5. Pre-download and cache Paper bootstrap files
 
-The login waiting-area is handled by HyperZoneLogin's built-in virtual lobby
-server (backend-hzlimbo), so no separate lobby backend is needed.
+The login waiting-area is handled by HyperZoneLogin's built-in embedded NanoLimbo
+server (backend-nanolimbo), so no separate lobby backend is needed.
 
 ### Command Options
 
@@ -164,8 +164,9 @@ Players → [Velocity Proxy (0.0.0.0:25577)]
           └→ Game Server (127.0.0.1:30067) — Main gameplay server
 ```
 
-The login waiting-area is provided by the plugin's built-in virtual lobby
-server (backend-hzlimbo), which runs inside Velocity itself.
+The login waiting-area is provided by the plugin's built-in embedded NanoLimbo
+server (backend-nanolimbo), which runs inside Velocity itself and supports
+Minecraft 1.7–26.4 (including 1.13+).
 
 ### Velocity Configuration
 

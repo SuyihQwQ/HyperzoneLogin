@@ -27,7 +27,7 @@ import icu.h2l.login.chatsession.idtable.ChatSessionPacketIdTable
 /**
  * helper-chatsession 模块自身的调试日志开关。
  *
- * 开关值来自模块自己的配置（`helper-chatsession.conf` 的 `debug`），
+ * 开关值来自模块自己的配置（`helper-chatsession.toml` 的 `debug`），
  * 核心层不感知本模块的调试类别。
  */
 object ChatSessionDebug {

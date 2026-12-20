@@ -30,8 +30,8 @@ import icu.h2l.login.config.MessagesConfig
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
 import net.kyori.adventure.text.minimessage.MiniMessage
+import icu.h2l.api.util.ConfigLoader
 import org.spongepowered.configurate.ConfigurationNode
-import org.spongepowered.configurate.hocon.HoconConfigurationLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -134,12 +134,14 @@ class MessageService(
 
     private fun copyBundledLocalesIfMissing() {
         for (localeKey in BUNDLED_LOCALES) {
-            val target = dataDirectory.resolve(MESSAGES_DIRECTORY).resolve("$localeKey.conf")
+            val target = dataDirectory.resolve(MESSAGES_DIRECTORY).resolve("$localeKey.toml")
+            // 优先迁移用户自定义的旧版 HOCON 文案，避免被内置 TOML 覆盖。
+            ConfigLoader.migrateLegacyConfIfNeeded(target)
             if (Files.exists(target)) {
                 continue
             }
 
-            val resourcePath = "$MESSAGES_DIRECTORY/$localeKey.conf"
+            val resourcePath = "$MESSAGES_DIRECTORY/$localeKey.toml"
             val resource = javaClass.classLoader.getResourceAsStream(resourcePath)
             if (resource == null) {
                 logger.warn("Bundled locale resource '{}' was not found", resourcePath)
@@ -159,25 +161,26 @@ class MessageService(
         }
 
         val loaded = linkedMapOf<String, ConfigurationNode>()
-        val emptyNodeFactory = icu.h2l.api.util.ConfigLoader.loadConfig(
-            dataDirectory = localeDir,
-            fileName = ".dummy.conf",
-            defaultProvider = { HoconConfigurationLoader.builder().build() },
-            forceSaveHook = { _, _ -> false }
-        )
+
+        // 先把目录内旧版 .conf 文案迁移为 .toml，再统一加载 .toml。
         Files.walk(localeDir).use { paths ->
             paths
                 .filter { Files.isRegularFile(it) && it.extension.equals("conf", ignoreCase = true) }
+                .forEach { legacy ->
+                    val target = legacy.resolveSibling(legacy.fileName.toString().removeSuffix(".conf") + ".toml")
+                    ConfigLoader.migrateLegacyConfIfNeeded(target)
+                }
+        }
+        Files.walk(localeDir).use { paths ->
+            paths
+                .filter { Files.isRegularFile(it) && it.extension.equals("toml", ignoreCase = true) }
                 .sorted(Comparator.comparing<Path, String> { it.toString() })
                 .collect(Collectors.toList())
                 .forEach { path ->
                     val localeKey = normalizeLocaleKey(path.nameWithoutExtension) ?: return@forEach
                     runCatching {
-                        val node = HoconConfigurationLoader.builder()
-                            .path(path)
-                            .build()
-                            .load()
-                        val mergedNode = loaded.getOrPut(localeKey) { emptyNodeFactory.createNode() }
+                        val node = ConfigLoader.readNode(path, copyDefaults = false)
+                        val mergedNode = loaded.getOrPut(localeKey) { ConfigLoader.newNode(copyDefaults = false) }
                         mergedNode.mergeFrom(node)
                     }.onFailure { throwable ->
                         logger.error("Failed to load message locale {} from {}", localeKey, path, throwable)
@@ -201,34 +204,21 @@ class MessageService(
             return null
         }
 
-        return normalizeLocaleKey(
-            invokeLocaleAccessor(player, "getEffectiveLocale")
-                ?: invokeLocaleAccessor(player, "getLocale")
-                ?: resolvePlayerSettingsLocale(player)
-        )
-    }
-
-    private fun resolvePlayerSettingsLocale(player: Player): String? {
-        val settings = runCatching {
-            player.javaClass.methods.firstOrNull {
-                it.name == "getPlayerSettings" && it.parameterCount == 0
-            }?.invoke(player)
-        }.getOrNull() ?: return null
-
-        return invokeLocaleAccessor(settings, "getLocale")
-    }
-
-    private fun invokeLocaleAccessor(target: Any, methodName: String): String? {
-        val value = runCatching {
-            target.javaClass.methods.firstOrNull {
-                it.name == methodName && it.parameterCount == 0
-            }?.invoke(target)
-        }.getOrNull() ?: return null
-
-        return when (value) {
-            is Locale -> value.toLanguageTag()
-            else -> value.toString()
+        // Velocity 在客户端尚未发送 ClientSettings 前会把 PlayerSettings 回退为内置默认值（en_us）；
+        // 此时直接读取会把中文客户端在登录阶段误判成英文，从而发出英文提示。
+        // 未发送设置时回退到服务端默认语言，等客户端设置到达后再按客户端语言渲染。
+        val sentSettings = runCatching { player.hasSentPlayerSettings() }.getOrDefault(true)
+        if (!sentSettings) {
+            return null
         }
+
+        val locale = runCatching { player.getEffectiveLocale() }.getOrNull()
+            ?: resolvePlayerSettingsLocale(player)
+        return normalizeLocaleKey(locale?.toLanguageTag())
+    }
+
+    private fun resolvePlayerSettingsLocale(player: Player): Locale? {
+        return runCatching { player.getPlayerSettings().getLocale() }.getOrNull()
     }
 
     private fun findTemplate(localeKey: String, key: String): String? {

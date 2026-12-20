@@ -24,7 +24,7 @@ package icu.h2l.login.merge.service
 import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.InGameProfileTable
 import icu.h2l.api.db.table.UserTable
-import icu.h2l.login.auth.offline.api.db.OfflineAuthTable
+import icu.h2l.login.merge.api.db.MergeOfflineAuthTable
 import icu.h2l.login.merge.config.MergeAmConfig
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.insert
@@ -77,7 +77,7 @@ class AmDataMigrator(
             val userTable = UserTable(databaseManager.tablePrefix)
             val inGameProfileTable = InGameProfileTable(databaseManager.tablePrefix, userTable)
             val userWriter = MergeUserWriter(userTable, inGameProfileTable)
-            val offlineAuthTable = OfflineAuthTable(databaseManager.tablePrefix, userTable)
+            val offlineAuthTable = MergeOfflineAuthTable(databaseManager.tablePrefix, userTable)
 
             databaseManager.executeTransaction {
                 SchemaUtils.create(userTable)
@@ -94,8 +94,9 @@ class AmDataMigrator(
                     }
 
                     val profileName = resolveProfileName(source)
-                    val offlineAuthName = profileName.lowercase()
-                    val profileUuid = generateOfflinePlayerUuid(username)
+                    // 与 auth-offline 的规范化名称/离线 UUID 规则保持一致：统一使用 Locale.ROOT 小写。
+                    val offlineAuthName = profileName.lowercase(Locale.ROOT)
+                    val profileUuid = generateOfflinePlayerUuid(username.lowercase(Locale.ROOT))
 
                     val passwordMeta = parsePassword(source.password)
                     if (passwordMeta == null) {
@@ -106,7 +107,8 @@ class AmDataMigrator(
                     }
 
                     val resolvedUserId = try {
-                        val existingUserUUID = userWriter.findProfileId(profileName, profileUuid)
+                        val existingUserUUID = userWriter.findProfileIdByUuid(profileUuid)
+                            ?: userWriter.findProfileIdByNameLower(profileName)
                         if (existingUserUUID == null) {
                             val createdUserId = userWriter.createProfile(profileName, profileUuid)
                             report.targetUsersCreated++
@@ -239,8 +241,15 @@ class AmDataMigrator(
         }
     }
 
-    private fun generateOfflinePlayerUuid(username: String): UUID {
-        return UUID.nameUUIDFromBytes(("OfflinePlayer:$username").toByteArray(StandardCharsets.UTF_8))
+    /**
+     * 生成标准离线 UUID。
+     *
+     * 调用方必须传入已经按 Locale.ROOT 小写化的用户名；这里再做一次显式小写，
+     * 保证与 auth-offline 的 `ExtraUuidUtils.getNormalOfflineUUID` 结果一致。
+     */
+    internal fun generateOfflinePlayerUuid(username: String): UUID {
+        val normalized = username.lowercase(Locale.ROOT)
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:$normalized").toByteArray(StandardCharsets.UTF_8))
     }
 
     companion object {

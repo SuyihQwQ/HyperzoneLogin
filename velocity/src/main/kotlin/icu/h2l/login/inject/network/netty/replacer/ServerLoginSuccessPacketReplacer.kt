@@ -38,12 +38,12 @@ class ServerLoginSuccessPacketReplacer(
 ) : ChannelOutboundHandlerAdapter() {
 
     override fun write(ctx: ChannelHandlerContext, msg: Any?, promise: ChannelPromise?) {
-        try {
-            if (msg !is ServerLoginSuccessPacket) {
-                super.write(ctx, msg, promise)
-                return
-            }
+        if (msg !is ServerLoginSuccessPacket) {
+            super.write(ctx, msg, promise)
+            return
+        }
 
+        try {
             val hyperPlayer = runCatching {
                 HyperZonePlayerManager.getByChannelOrNull(channel)
             }.getOrNull()
@@ -52,41 +52,36 @@ class ServerLoginSuccessPacketReplacer(
                 debugNetworkRewrite {
                     "[ProfileSkinFlow] login success passthrough: no hyper player for channel=$channel"
                 }
-                super.write(ctx, msg, promise)
-                return
-            }
-
-            val event = ServerLoginSuccessEvent(
-                hyperZonePlayer = hyperPlayer,
-                currentUuid = msg.uuid,
-                currentUsername = msg.username,
-                currentProperties = msg.properties
-            )
-            HyperZoneLoginMain.getInstance().proxy.eventManager.fire(event).join()
-
-            if (event.rewritePacket) {
-                msg.uuid = event.uuid
-                msg.username = event.username
-                msg.properties = event.properties
-            }
-
-            // 记录客户端最终实际收到的登录身份（包含事件监听器对 uuid/name 的改写）。
-            // 这是跨流程唯一的“登录成功包身份事实”：
-            // 阻塞流程通常是 IGP，等待区桥接流程通常是 loginIdentity；
-            // 后续 self skin replay / tab ADD_PLAYER 必须复用该值，不能重新猜。
-            hyperPlayer.markLoginSuccessIdentity(
-                ClientLoginIdentity(
-                    name = msg.username,
-                    uuid = msg.uuid,
+            } else {
+                val event = ServerLoginSuccessEvent(
+                    hyperZonePlayer = hyperPlayer,
+                    currentUuid = msg.uuid,
+                    currentUsername = msg.username,
+                    currentProperties = msg.properties
                 )
-            )
+                HyperZoneLoginMain.getInstance().proxy.eventManager.fire(event).join()
 
-            // 联动：客户端已进入 PLAY，chat session 窗口打开。
-            // 需要感知该窗口的子模块（如 helper-chatsession）据此收紧兜底退役预算。
-            hyperPlayer.markLoginSuccessSent()
+                if (event.rewritePacket) {
+                    msg.uuid = event.uuid
+                    msg.username = event.username
+                    msg.properties = event.properties
+                }
 
-            ctx.pipeline().remove(this)
-            super.write(ctx, msg, promise)
+                // 记录客户端最终实际收到的登录身份（包含事件监听器对 uuid/name 的改写）。
+                // 这是跨流程唯一的“登录成功包身份事实”：
+                // 阻塞流程通常是 IGP，等待区桥接流程通常是 loginIdentity；
+                // 后续 self skin replay / tab ADD_PLAYER 必须复用该值，不能重新猜。
+                hyperPlayer.markLoginSuccessIdentity(
+                    ClientLoginIdentity(
+                        name = msg.username,
+                        uuid = msg.uuid,
+                    )
+                )
+
+                // 联动：客户端已进入 PLAY，chat session 窗口打开。
+                // 需要感知该窗口的子模块（如 helper-chatsession）据此收紧兜底退役预算。
+                hyperPlayer.markLoginSuccessSent()
+            }
         } catch (throwable: Throwable) {
             error(throwable) { "ServerLoginSuccessPacketReplacer write failed: ${throwable.message}" }
             try {
@@ -94,8 +89,14 @@ class ServerLoginSuccessPacketReplacer(
             } catch (_: Throwable) {
                 // ignore
             }
+        } finally {
+            // 无论事件/记录是否失败，都不能吞掉客户端的登录成功包或让 promise 悬挂。
+            runCatching {
+                if (ctx.pipeline().context(this) != null) {
+                    ctx.pipeline().remove(this)
+                }
+            }
         }
+        super.write(ctx, msg, promise)
     }
-
-
 }

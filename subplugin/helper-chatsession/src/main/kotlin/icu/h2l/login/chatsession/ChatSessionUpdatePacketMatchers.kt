@@ -49,27 +49,51 @@ object ChatSessionUpdatePacketMatchers {
     )
 
     /**
+     * 一次匹配的结果：是否命中以及命中的通道名称。
+     *
+     * 调用方（如拦截 handler）应优先使用 [evaluate]，避免先 [matches] 再 [hitNames]
+     * 重复解析同一包体并重复触发自学习副作用。
+     */
+    data class MatchResult(
+        val matched: Boolean,
+        val hits: List<String>,
+    )
+
+    /**
      * 返回命中的匹配器名称列表。
      *
-     * 会**跑完全部匹配器**而不短路，便于诊断「到底是哪条通道命中」；
-     * 若只关心结论请用 [matches]。
+     * 等价于 `evaluate(view).hits`；为兼容诊断调用保留。
      */
-    fun hitNames(view: ChatSessionPacketView): List<String> {
-        return MATCHERS.filter { matcher ->
-            runCatching { matcher.matches(view) }.getOrDefault(false)
-        }.map { it.name }
-    }
+    fun hitNames(view: ChatSessionPacketView): List<String> = evaluate(view).hits
 
     /**
      * 是否判定为 `CHAT_SESSION_UPDATE` 包。任一匹配器命中即为 true。
+     */
+    fun matches(view: ChatSessionPacketView): Boolean = evaluate(view).matched
+
+    /**
+     * 运行全部匹配器并返回命中的通道。
      *
-     * 附带自学习：当**结构通道命中、id 通道落空**时，说明可能是「新版本改了 id 但结构未变」，
+     * 不短路（快的 id 通道在前，结构通道仍会执行），从而能准确报告两条通道各自结果，
+     * 并支持自学习：当**结构通道命中、id 通道落空**时，说明可能是「新版本改了 id 但结构未变」，
      * 于是把观测到的 (协议号, id) 交给 [ChatSessionPacketIdTable] 记录。
      * 该记录只影响后续包的 id 匹配，不改变本次判定结果；且仅对未知的更新版本生效。
      */
-    fun matches(view: ChatSessionPacketView): Boolean {
-        val idHit = safeMatches(PacketIdChatSessionUpdateMatcher, view)
-        val structureHit = safeMatches(StructureChatSessionUpdateMatcher, view)
+    fun evaluate(view: ChatSessionPacketView): MatchResult {
+        val hits = ArrayList<String>(MATCHERS.size)
+        var idHit = false
+        var structureHit = false
+        for (matcher in MATCHERS) {
+            val hit = safeMatches(matcher, view)
+            if (hit) {
+                hits += matcher.name
+            }
+            if (matcher === PacketIdChatSessionUpdateMatcher) {
+                idHit = hit
+            } else if (matcher === StructureChatSessionUpdateMatcher) {
+                structureHit = hit
+            }
+        }
 
         if (structureHit && !idHit) {
             runCatching {
@@ -77,7 +101,7 @@ object ChatSessionUpdatePacketMatchers {
             }
         }
 
-        return idHit || structureHit
+        return MatchResult(matched = idHit || structureHit, hits = hits)
     }
 
     private fun safeMatches(matcher: ChatSessionUpdatePacketMatcher, view: ChatSessionPacketView): Boolean {

@@ -21,6 +21,7 @@
 
 package icu.h2l.login.safe.service
 
+import io.netty.channel.embedded.EmbeddedChannel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -92,5 +93,64 @@ class IpConcurrentOnlineGuardTest {
         assertTrue(guard.tryReserve("1.2.3.4", "a"))
         assertTrue(guard.tryReserve("1.2.3.4", "b"))
         assertTrue(guard.tryReserve("1.2.3.4", "c"))
+    }
+
+    @Test
+    fun `channel close releases reservation automatically`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+        val channel = EmbeddedChannel()
+
+        assertTrue(guard.tryReserve("1.2.3.4", "ch-1", channel))
+        assertEquals(1, guard.currentCount("1.2.3.4"))
+        assertFalse(guard.tryReserve("1.2.3.4", "ch-2"))
+
+        channel.close()
+        assertEquals(0, guard.currentCount("1.2.3.4"))
+        assertTrue(guard.tryReserve("1.2.3.4", "ch-2"))
+    }
+
+    @Test
+    fun `closed channel is not counted`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+        val channel = EmbeddedChannel()
+        channel.close()
+
+        assertTrue(guard.tryReserve("1.2.3.4", "closed", channel))
+        assertEquals(0, guard.currentCount("1.2.3.4"))
+        assertTrue(guard.tryReserve("1.2.3.4", "ch-2"))
+    }
+
+    @Test
+    fun `same channel id repeated reservation is idempotent even with different ip text`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+
+        assertTrue(guard.tryReserve("1.2.3.4", "ch-1"))
+        assertTrue(guard.tryReserve("5.6.7.8", "ch-1"), "same channel id must not be treated as a second session")
+        assertEquals(1, guard.currentCount("1.2.3.4"))
+        assertEquals(0, guard.currentCount("5.6.7.8"))
+    }
+
+    @Test
+    fun `same channel instance under different ids counts once`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+        val channel = EmbeddedChannel()
+
+        assertTrue(guard.tryReserve("1.2.3.4", "prelogin-id", channel))
+        assertTrue(guard.tryReserve("1.2.3.4", "bypass-id", channel))
+        assertEquals(1, guard.currentCount("1.2.3.4"))
+        assertEquals(1, guard.totalReserved())
+
+        channel.close()
+        assertEquals(0, guard.currentCount("1.2.3.4"))
+        assertEquals(0, guard.totalReserved())
+    }
+
+    @Test
+    fun `ipv6 representations are normalized to one quota`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+
+        assertTrue(guard.tryReserve("0:0:0:0:0:0:0:1", "a"))
+        assertEquals(1, guard.currentCount("::1"))
+        assertFalse(guard.tryReserve("::1", "b"), "different IPv6 text forms must share one IP quota")
     }
 }

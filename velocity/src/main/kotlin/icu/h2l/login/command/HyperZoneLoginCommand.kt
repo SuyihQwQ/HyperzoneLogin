@@ -28,7 +28,6 @@ import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
-import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.message.MessageKeys
@@ -192,9 +191,12 @@ class HyperZoneLoginCommand(
         }
 
         val proxyPlayer = sender
+        val main = HyperZoneLoginMain.getInstance()
         val hyperZonePlayer = HyperZonePlayerManager.getByPlayer(proxyPlayer)
-        val userService = HyperZoneUserServiceProvider.get()
+        val userService = main.userService
         val user = userService.getAttachedUser(hyperZonePlayer)
+        val registrationName = hyperZonePlayer.registrationName ?: hyperZonePlayer.logLabel
+        val waitingArea = main.serverAdapter?.isPlayerInWaitingArea(proxyPlayer) == true
 
         sender.sendMessage(
             messages.render(
@@ -216,15 +218,13 @@ class HyperZoneLoginCommand(
             messages.render(
                 sender,
                 MessageKeys.HzlCommand.UUID_HYPER_PLAYER,
-                    HyperZoneMessagePlaceholder.text("attached_user", hyperZonePlayer.hasAttachedUser()),
-                    HyperZoneMessagePlaceholder.text("registration_name",
-                            hyperZonePlayer.getSubmittedCredentials().firstOrNull()?.getRegistrationName()
-                                ?: hyperZonePlayer.logLabel),
+                HyperZoneMessagePlaceholder.text("verified", hyperZonePlayer.hasLoginSuccessBeenSent()),
+                HyperZoneMessagePlaceholder.text("attached_user", hyperZonePlayer.hasAttachedUser()),
+                HyperZoneMessagePlaceholder.text("waiting_area", waitingArea),
+                HyperZoneMessagePlaceholder.text("registration_name", registrationName),
                 HyperZoneMessagePlaceholder.text(
-                        "can_create_user",
-                        (userService as? icu.h2l.login.profile.VelocityHyperZoneUserService)
-                            ?.canCreateUser(hyperZonePlayer.getSubmittedCredentials().firstOrNull()?.getRegistrationName()
-                                ?: hyperZonePlayer.logLabel) ?: false
+                    "can_create_user",
+                    runCatching { userService.canCreateUser(registrationName) }.getOrDefault(false)
                 ),
                 HyperZoneMessagePlaceholder.text("credentials", hyperZonePlayer.getSubmittedCredentials().size)
             )
@@ -393,9 +393,11 @@ class HyperZoneLoginCommand(
         }.onFailure { throwable ->
             messages.send(
                 sender,
-                MessageKeys.HzlCommand.User.NOT_FOUND,
-                HyperZoneMessagePlaceholder.text("target", target),
-                HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "unknown"),
+                MessageKeys.HzlCommand.User.SWITCH_FAILED,
+                HyperZoneMessagePlaceholder.text(
+                    "reason",
+                    throwable.message?.takeUnless { it.isBlank() } ?: throwable.javaClass.simpleName,
+                ),
             )
         }
         return Command.SINGLE_SUCCESS
@@ -448,7 +450,10 @@ class HyperZoneLoginCommand(
             messages.send(
                 sender,
                 MessageKeys.HzlCommand.Sync.FAILED,
-                HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "unknown"),
+                HyperZoneMessagePlaceholder.text(
+                    "reason",
+                    throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName,
+                ),
             )
             return Command.SINGLE_SUCCESS
         }

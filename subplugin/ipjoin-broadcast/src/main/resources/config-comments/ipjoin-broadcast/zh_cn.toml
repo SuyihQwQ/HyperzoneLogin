@@ -1,0 +1,6 @@
+# IpJoinBroadcastConfig
+"config.ipjoin.cache" = "IP 归属地查询结果的内存缓存"
+"config.ipjoin.cache.ttl-seconds" = "缓存有效期（秒）；0 表示不缓存"
+"config.ipjoin.location" = "归属地文本格式化"
+"config.ipjoin.location.format" = "归属地文本模板；使用 {占位符} 引用下方 location.fields 中定义的字段"
+"config.ipjoin.location.fields" = "占位符 → uapis.cn 响应 JSON 字段路径（点号分隔）；默认取 region 字段，例如 region = \"region\" 或 province = \"province\""

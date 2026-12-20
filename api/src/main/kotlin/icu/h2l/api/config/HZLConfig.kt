@@ -44,7 +44,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 因此 Comment id 映射依赖 HOCON（项目默认格式）。
  *
  * @param dataDirectory 插件数据目录
- * @param fileName 配置文件名（如 `"core.conf"`）
+ * @param fileName 配置文件名（如 `"core.toml"`）
  * @param defaultProvider 默认配置对象，用于播种与构建映射
  */
 abstract class HZLConfig<T : Any>(
@@ -66,10 +66,13 @@ abstract class HZLConfig<T : Any>(
      *
      * 配置所属方在自身配置发生改变（例如 `/hzl reload`）后应调用本方法，
      * 以便其他模块通过 [get] 读到最新值。
+     *
+     * 子类可覆写本方法，在缓存刷新后同步自身的运行时快照（例如把解析后的强类型
+     * 配置推给事件循环读取的 volatile 字段）；`/hzl reload` 的 [HZLConfigRegistry.reloadAll]
+     * 与 `/hzl config regenerate` 都会通过虚派发调用到这里。
      */
-    fun reload() {
-        val loader = ConfigLoader.buildLoader(dataDirectory.resolve(fileName))
-        rootNode = loader.load()
+    open fun reload() {
+        rootNode = ConfigLoader.readNode(dataDirectory.resolve(fileName))
         refreshCache()
     }
 
@@ -86,15 +89,13 @@ abstract class HZLConfig<T : Any>(
     fun set(commentId: String, value: Any?) {
         val keyPath = keyPaths[commentId]
             ?: throw IllegalArgumentException("未知 Comment id '$commentId'（配置文件 $fileName）")
-        val loader = ConfigLoader.buildLoader(dataDirectory.resolve(fileName))
-        val node = loader.load()
+        val path = dataDirectory.resolve(fileName)
+        val node = ConfigLoader.readNode(path)
         node.node(*keyPath.toTypedArray()).set(value)
-        (node as? CommentedConfigurationNode)?.let { commented ->
-            ConfigCommentTranslatorProvider.getOrNull()?.let { translator ->
-                ConfigLoader.translateNodeComments(commented, translator)
-            }
+        ConfigCommentTranslatorProvider.getOrNull()?.let { translator ->
+            ConfigLoader.translateNodeComments(node, translator)
         }
-        loader.save(node)
+        ConfigLoader.writeNode(path, node)
         reload()
     }
 
@@ -108,21 +109,18 @@ abstract class HZLConfig<T : Any>(
      */
     fun regenerate() {
         val path = dataDirectory.resolve(fileName)
-        val loader = ConfigLoader.buildLoader(path)
-        val oldNode = loader.load()
+        val oldNode = ConfigLoader.readNode(path)
 
         // 以默认对象为骨架生成新树（含全部默认值与注释），再把旧值合并回去。
-        val newNode = loader.createNode()
+        val newNode = ConfigLoader.newNode()
         newNode.set(defaultProvider())
         mergeOldValues(newNode, oldNode)
 
-        (newNode as? CommentedConfigurationNode)?.let { commented ->
-            ConfigCommentTranslatorProvider.getOrNull()?.let { translator ->
-                ConfigLoader.translateNodeComments(commented, translator)
-            }
+        ConfigCommentTranslatorProvider.getOrNull()?.let { translator ->
+            ConfigLoader.translateNodeComments(newNode, translator)
         }
 
-        loader.save(newNode)
+        ConfigLoader.writeNode(path, newNode)
         reload()
     }
 
@@ -139,8 +137,7 @@ abstract class HZLConfig<T : Any>(
     }
 
     private fun buildKeyPaths(): Map<String, List<String>> {
-        val loader = ConfigLoader.buildLoader(dataDirectory.resolve(fileName))
-        val node = loader.createNode()
+        val node = ConfigLoader.newNode()
         node.set(defaultProvider())
         val result = mutableMapOf<String, List<String>>()
         collectComments(node, emptyList(), result)

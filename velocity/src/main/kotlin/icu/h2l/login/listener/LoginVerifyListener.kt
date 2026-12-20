@@ -28,9 +28,7 @@ import icu.h2l.api.connection.getNettyChannel
 import icu.h2l.api.event.profile.VerifyInitialGameProfileEvent
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.util.debugOutPreTrace
-import icu.h2l.login.vServer.backend.compat.BackendProfileLayerCompatListener.Companion.PLUGIN_CONFLICT_MESSAGE
-import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
+import icu.h2l.login.message.MessageKeys
 
 class LoginVerifyListener {
 
@@ -43,9 +41,12 @@ class LoginVerifyListener {
             "loginVerify.onGameProfileRequest channel=${event.connection.getNettyChannel()} incomingName=${incomingProfile.name} incomingUuid=${incomingProfile.id}"
         }
 
-        fun disconnectWithError(logMessage: String, userMessage: String) {
-            HyperZoneLoginMain.getInstance().logger.error(logMessage)
-            event.connection.disconnectWithMessage(Component.text(userMessage, NamedTextColor.RED))
+        fun disconnectWithError(logMessage: String) {
+            val main = HyperZoneLoginMain.getInstance()
+            main.logger.error(logMessage)
+            event.connection.disconnectWithMessage(
+                main.messageService.render(MessageKeys.Player.PLUGIN_CONFLICT)
+            )
         }
 
         try {
@@ -62,8 +63,7 @@ class LoginVerifyListener {
             return
         }else{
             disconnectWithError(
-                "GameProfile 名称校验失败：$incomingName，疑似插件冲突",
-                PLUGIN_CONFLICT_MESSAGE
+                "GameProfile 名称校验失败：$incomingName，疑似插件冲突"
             )
             return
         }

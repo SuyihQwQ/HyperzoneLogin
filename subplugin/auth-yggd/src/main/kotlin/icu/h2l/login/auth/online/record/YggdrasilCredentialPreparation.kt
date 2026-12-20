@@ -22,8 +22,27 @@
 package icu.h2l.login.auth.online.record
 
 import icu.h2l.login.auth.online.credential.YggdrasilHyperZoneCredential
+import java.util.UUID
 
+/**
+ * 认证成功后的凭证准备计划（只读阶段产物，不写库）。
+ *
+ * [credentialToSubmit] 是计划使用的凭证；真正创建 User / 写入 Entry 绑定
+ * 必须由调用方在提交点显式调用 [icu.h2l.login.auth.online.service.YggdrasilCredentialService.commitPreparedAuth]。
+ */
 data class YggdrasilCredentialPreparation(
-    val credentialToSubmit: YggdrasilHyperZoneCredential?,
-    val failureReason: String? = null,
+    val credentialToSubmit: YggdrasilHyperZoneCredential? = null,
+    val failureReason: YggdrasilFailureReason? = null,
+    val registrationName: String? = null,
+    val createAllowed: Boolean = false,
+    val boundUserUUID: UUID? = null,
+    val linkGroupBinding: Boolean = false,
+)
+
+/**
+ * 凭证提交点的显式提交结果。
+ */
+data class YggdrasilCredentialCommit(
+    val credentialToSubmit: YggdrasilHyperZoneCredential? = null,
+    val failureReason: YggdrasilFailureReason? = null,
 )

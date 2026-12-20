@@ -25,9 +25,10 @@ import icu.h2l.login.profile.skin.data.ProfileSkinSource
 import icu.h2l.login.profile.skin.data.ProfileSkinTextures
 import icu.h2l.login.profile.skin.db.ProfileSkinCacheRecord
 import icu.h2l.login.profile.skin.db.isEligibleForSourceCache
+import icu.h2l.login.profile.skin.db.isReusableSourceCacheEntry
 import icu.h2l.login.profile.skin.db.shouldSkipSave
 import icu.h2l.login.profile.skin.db.shouldUseSharedCacheEntry
-import icu.h2l.login.profile.skin.service.sanitizeFallbackSourceHash
+import icu.h2l.login.profile.skin.service.isFormalCacheEligible
 import icu.h2l.login.profile.skin.service.sanitizeFallbackTextures
 import icu.h2l.login.profile.skin.service.shouldUseSourceCache
 import org.junit.jupiter.api.Assertions.*
@@ -36,7 +37,7 @@ import java.util.*
 
 class ProfileSkinStoragePolicyTest {
     @Test
-    fun `forced restore fallback preserves original signed textures but still allows source cache lookup`() {
+    fun `forced restore fallback preserves original signed textures but only signed textures are formal cache eligible`() {
         val upstream = ProfileSkinTextures(
             value = "base64-textures",
             signature = "bad-signature"
@@ -45,9 +46,24 @@ class ProfileSkinStoragePolicyTest {
         val fallback = sanitizeFallbackTextures(upstream, shouldForceRestoreSignedTextures = true)
 
         assertEquals(upstream, fallback)
-        assertNull(sanitizeFallbackSourceHash("source-hash", shouldForceRestoreSignedTextures = true))
+        assertTrue(isFormalCacheEligible(fallback))
         assertTrue(shouldUseSourceCache(shouldForceRestoreSignedTextures = true))
         assertFalse(shouldUseSharedCacheEntry(sourceHash = null, sourceCacheEligible = false))
+    }
+
+    @Test
+    fun `unsigned fallback textures are never eligible for formal cache persistence`() {
+        val unsigned = ProfileSkinTextures(
+            value = "base64-textures",
+            signature = null
+        )
+
+        val fallback = sanitizeFallbackTextures(unsigned, shouldForceRestoreSignedTextures = false)
+
+        assertEquals(unsigned, fallback)
+        assertFalse(isFormalCacheEligible(fallback))
+        assertFalse(isFormalCacheEligible(ProfileSkinTextures(value = "v", signature = "")))
+        assertTrue(isFormalCacheEligible(ProfileSkinTextures(value = "v", signature = "sig")))
     }
 
     @Test
@@ -130,6 +146,7 @@ class ProfileSkinStoragePolicyTest {
         )
 
         assertTrue(isEligibleForSourceCache(legacy))
+        assertTrue(isReusableSourceCacheEntry(legacy))
     }
 
     @Test
@@ -137,6 +154,18 @@ class ProfileSkinStoragePolicyTest {
         assertTrue(shouldUseSharedCacheEntry(sourceHash = "source-hash", sourceCacheEligible = true))
         assertFalse(shouldUseSharedCacheEntry(sourceHash = "source-hash", sourceCacheEligible = false))
         assertFalse(shouldUseSharedCacheEntry(sourceHash = null, sourceCacheEligible = true))
+
+        val base = ProfileSkinCacheRecord(
+            skinId = UUID.randomUUID(),
+            sourceHash = "source-hash",
+            sourceCacheEligible = true,
+            skinUrl = "https://textures.example/skin.png",
+            skinModel = "classic",
+            textures = ProfileSkinTextures(value = "v", signature = "s"),
+            updatedAt = 1L
+        )
+        assertFalse(isReusableSourceCacheEntry(base.copy(sourceCacheEligible = false)))
+        assertFalse(isReusableSourceCacheEntry(base.copy(sourceHash = null)))
+        assertTrue(isReusableSourceCacheEntry(base))
     }
 }
-

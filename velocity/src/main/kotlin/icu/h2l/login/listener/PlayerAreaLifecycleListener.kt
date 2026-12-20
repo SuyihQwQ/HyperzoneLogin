@@ -123,22 +123,13 @@ object PlayerAreaLifecycleListener {
 
         if (currentState?.currentArea == AreaState.WAITING) {
             val waitingLeaveReason = currentState.pendingWaitingLeaveReason
-                ?: if (logicalWaiting) {
-                    PlayerAreaTransitionReason.EXIT_REQUEST
-                } else {
-                    PlayerAreaTransitionReason.VERIFIED
-                }
+                ?: PlayerAreaTransitionReason.VERIFIED
 
             fireWaitingAreaLeave(
                 proxyPlayer = player,
                 hyperZonePlayer = hyperZonePlayer,
                 reason = waitingLeaveReason,
             )
-
-            if (logicalWaiting) {
-                sessionStates.remove(channel)
-                return
-            }
 
             sessionStates[channel] = SessionState(currentArea = AreaState.GAME)
             fireGameAreaEnter(
@@ -149,7 +140,7 @@ object PlayerAreaLifecycleListener {
             return
         }
 
-        if (!logicalWaiting && currentState?.currentArea != AreaState.GAME) {
+        if (currentState?.currentArea != AreaState.GAME) {
             sessionStates[channel] = SessionState(currentArea = AreaState.GAME)
             fireGameAreaEnter(
                 proxyPlayer = player,

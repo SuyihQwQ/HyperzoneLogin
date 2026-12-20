@@ -99,7 +99,15 @@ class BackendAuthHoldListener(
         startAuthHold(player, hyperPlayer, authServer, preferredTarget)
 
         if (currentServerName.equals(authServer.serverInfo.name, ignoreCase = true)) {
-            onAuthServerJoined(player, hyperPlayer)
+            // 玩家已经在等待服上：只标记“已到达等待服”并保留待放行状态，不重复触发 VServerJoinEvent 与入场提示。
+            val state = backendHoldStates[player.getChannel()]
+            if (state != null) {
+                state.hasConnectedToAuthServerOnce = true
+                if (state.verifiedExitPending) {
+                    state.verifiedExitPending = false
+                    connectVerifiedPlayerToTarget(player, state)
+                }
+            }
             return
         }
 
@@ -112,7 +120,10 @@ class BackendAuthHoldListener(
                     messages.render(
                         player,
                         MessageKeys.BackendAuth.ENTER_FAILED_EXCEPTION,
-                        HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "Unknown error")
+                        HyperZoneMessagePlaceholder.text(
+                            "reason",
+                            throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName,
+                        )
                     )
                 )
                 return@whenComplete
@@ -120,14 +131,16 @@ class BackendAuthHoldListener(
 
             if (result == null || !result.isSuccessful) {
                 hyperPlayer.resumeMessageDelivery()
-                val reason = result?.reasonComponent?.map { it.toString() }?.orElse("未知原因") ?: "未知原因"
-                player.sendMessage(
-                    messages.render(
-                        player,
-                        MessageKeys.BackendAuth.ENTER_FAILED_REASON,
-                        HyperZoneMessagePlaceholder.text("reason", reason)
+                val reason = result?.reasonComponent?.orElse(null)
+                val reasonPlaceholder = if (reason != null) {
+                    HyperZoneMessagePlaceholder.component("reason", reason)
+                } else {
+                    HyperZoneMessagePlaceholder.component(
+                        "reason",
+                        messages.render(player, MessageKeys.BackendAuth.UNKNOWN_REASON),
                     )
-                )
+                }
+                player.sendMessage(messages.render(player, MessageKeys.BackendAuth.ENTER_FAILED_REASON, reasonPlaceholder))
             }
         }
     }
@@ -488,7 +501,10 @@ class BackendAuthHoldListener(
                     messages.render(
                         player,
                         failureExceptionKey,
-                        HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "Unknown error")
+                        HyperZoneMessagePlaceholder.text(
+                            "reason",
+                            throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName,
+                        )
                     )
                 )
                 return@whenComplete
@@ -497,16 +513,16 @@ class BackendAuthHoldListener(
             if (result == null || !result.isSuccessful) {
                 PlayerAreaLifecycleListener.clearPendingWaitingAreaLeave(player)
                 hyperPlayer?.resumeMessageDelivery()
-                val reason = result?.reasonComponent?.map { component ->
-                    component.toString()
-                }?.orElse("未知原因") ?: "未知原因"
-                player.sendMessage(
-                    messages.render(
-                        player,
-                        failureReasonKey,
-                        HyperZoneMessagePlaceholder.text("reason", reason)
+                val reason = result?.reasonComponent?.orElse(null)
+                val reasonPlaceholder = if (reason != null) {
+                    HyperZoneMessagePlaceholder.component("reason", reason)
+                } else {
+                    HyperZoneMessagePlaceholder.component(
+                        "reason",
+                        messages.render(player, MessageKeys.BackendAuth.UNKNOWN_REASON),
                     )
-                )
+                }
+                player.sendMessage(messages.render(player, failureReasonKey, reasonPlaceholder))
             }
         }
         return true

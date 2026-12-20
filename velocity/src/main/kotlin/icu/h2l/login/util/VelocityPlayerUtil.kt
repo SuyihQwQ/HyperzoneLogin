@@ -34,6 +34,7 @@ internal data class ConnectMessageKeys(
     val serverMissing: String,
     val failureException: String,
     val failureReason: String,
+    val unknownReason: String,
 ) {
     companion object {
         val EXIT = ConnectMessageKeys(
@@ -41,12 +42,14 @@ internal data class ConnectMessageKeys(
             serverMissing = MessageKeys.BackendAuth.EXIT_SERVER_MISSING,
             failureException = MessageKeys.BackendAuth.EXIT_FAILURE_EXCEPTION,
             failureReason = MessageKeys.BackendAuth.EXIT_FAILURE_REASON,
+            unknownReason = MessageKeys.BackendAuth.UNKNOWN_REASON,
         )
         val VERIFIED = ConnectMessageKeys(
             noTarget = MessageKeys.BackendAuth.VERIFIED_NO_TARGET,
             serverMissing = MessageKeys.BackendAuth.VERIFIED_SERVER_MISSING,
             failureException = MessageKeys.BackendAuth.VERIFIED_FAILURE_EXCEPTION,
             failureReason = MessageKeys.BackendAuth.VERIFIED_FAILURE_REASON,
+            unknownReason = MessageKeys.BackendAuth.UNKNOWN_REASON,
         )
     }
 }
@@ -95,7 +98,10 @@ internal fun connectPlayerToServer(
                 messages.render(
                     player,
                     keys.failureException,
-                    HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "Unknown error"),
+                    HyperZoneMessagePlaceholder.text(
+                        "reason",
+                        throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName,
+                    ),
                 )
             )
             return@whenComplete
@@ -104,14 +110,13 @@ internal fun connectPlayerToServer(
         if (result == null || !result.isSuccessful) {
             PlayerAreaLifecycleListener.clearPendingWaitingAreaLeave(player)
             hyperPlayer?.resumeMessageDelivery()
-            val reason = result.reasonComponent?.map { it.toString() }?.orElse("未知原因") ?: "未知原因"
-            player.sendMessage(
-                messages.render(
-                    player,
-                    keys.failureReason,
-                    HyperZoneMessagePlaceholder.text("reason", reason),
-                )
-            )
+            val reason = result?.reasonComponent?.orElse(null)
+            val reasonPlaceholder = if (reason != null) {
+                HyperZoneMessagePlaceholder.component("reason", reason)
+            } else {
+                HyperZoneMessagePlaceholder.component("reason", messages.render(player, keys.unknownReason))
+            }
+            player.sendMessage(messages.render(player, keys.failureReason, reasonPlaceholder))
         }
     }
     return true

@@ -27,16 +27,22 @@ import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.User
 import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.player.ClientLoginIdentity
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.login.auth.online.config.EntryConfig
+import icu.h2l.login.auth.online.db.EntryBindingStore
+import icu.h2l.login.auth.online.db.EntryRecord
 import icu.h2l.login.auth.online.db.EntryTableManager
 import icu.h2l.login.auth.online.manager.EntryConfigManager
 import icu.h2l.login.auth.online.record.YggdrasilAuthResult
 import net.kyori.adventure.text.Component
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
@@ -46,6 +52,7 @@ import java.util.*
 class YggdrasilCredentialServiceTest {
     private lateinit var entryConfigManager: EntryConfigManager
     private lateinit var userService: RecordingProfileService
+    private lateinit var entryStore: FakeEntryBindingStore
     private lateinit var service: YggdrasilCredentialService
 
     @BeforeEach
@@ -69,15 +76,12 @@ class YggdrasilCredentialServiceTest {
             proxyServer = proxyServer
         )
         userService = RecordingProfileService()
-        val entryDatabaseHelper = icu.h2l.login.auth.online.db.EntryDatabaseHelper(
-            databaseManager = databaseManager,
-            entryTableManager = entryTableManager
-        )
+        entryStore = FakeEntryBindingStore()
 
         service = YggdrasilCredentialService(
             entryConfigManager = entryConfigManager,
             userService = userService,
-            entryDatabaseHelper = entryDatabaseHelper
+            entryDatabaseHelper = entryStore
         )
     }
 
@@ -97,15 +101,12 @@ class YggdrasilCredentialServiceTest {
         userService.allowResolve("EnabledUser", enabledUuid, User(enabledProfileId))
         userService.allowResolve("DisabledUser", null, User(disabledProfileId))
 
-        val enabledPreparation = invokeEnsureCredential(
-            handler = enabledHandler,
-            result = successResult(entryId = "mojang", userName = "EnabledUser", uuid = enabledUuid)
-        )
-        val disabledPreparation = invokeEnsureCredential(
-            handler = disabledHandler,
-            result = successResult(entryId = "elyby", userName = "DisabledUser", uuid = disabledUuid)
-        )
+        val enabledResult = successResult(entryId = "mojang", userName = "EnabledUser", uuid = enabledUuid)
+        val disabledResult = successResult(entryId = "elyby", userName = "DisabledUser", uuid = disabledUuid)
+        val enabledPreparation = service.prepareCredentialForSuccessfulAuth(enabledHandler, enabledResult)
+        val disabledPreparation = service.prepareCredentialForSuccessfulAuth(disabledHandler, disabledResult)
 
+        // prepare 阶段只读：只查询建档可行性，不创建 User / 不写 Entry。
         assertNull(enabledPreparation.failureReason)
         assertNull(disabledPreparation.failureReason)
         assertEquals(
@@ -115,12 +116,30 @@ class YggdrasilCredentialServiceTest {
             ),
             userService.canCreateCalls
         )
+        assertTrue(userService.createCalls.isEmpty())
+        assertTrue(entryStore.records.isEmpty())
+
+        // 提交阶段才显式写库：创建 User + 写入 Entry 绑定。
+        val enabledCommit = service.commitPreparedAuth(enabledHandler, enabledResult, enabledPreparation)
+        val disabledCommit = service.commitPreparedAuth(disabledHandler, disabledResult, disabledPreparation)
+
+        assertNull(enabledCommit.failureReason)
+        assertNull(disabledCommit.failureReason)
+        assertEquals(enabledProfileId, enabledCommit.credentialToSubmit?.getBoundUserUUID())
+        assertEquals(disabledProfileId, disabledCommit.credentialToSubmit?.getBoundUserUUID())
         assertEquals(
             listOf(
                 ResolveRequest("EnabledUser", enabledUuid),
                 ResolveRequest("DisabledUser", null)
             ),
             userService.createCalls
+        )
+        assertEquals(
+            listOf(
+                EntryRecord("mojang", "EnabledUser", enabledUuid, enabledProfileId),
+                EntryRecord("elyby", "DisabledUser", disabledUuid, disabledProfileId),
+            ),
+            entryStore.records
         )
     }
 
@@ -133,20 +152,107 @@ class YggdrasilCredentialServiceTest {
         setConfigs(entryConfig("other", false))
         userService.allowResolve("FallbackUser", authenticatedUuid, User(userUUID))
 
-        val preparation = invokeEnsureCredential(
-            handler = handler,
-            result = successResult(entryId = "missing", userName = "FallbackUser", uuid = authenticatedUuid)
-        )
+        val result = successResult(entryId = "missing", userName = "FallbackUser", uuid = authenticatedUuid)
+        val preparation = service.prepareCredentialForSuccessfulAuth(handler, result)
 
         assertNull(preparation.failureReason)
         assertEquals(listOf(ResolveRequest("FallbackUser", authenticatedUuid)), userService.canCreateCalls)
+        assertTrue(userService.createCalls.isEmpty())
+
+        val commit = service.commitPreparedAuth(handler, result, preparation)
+
+        assertNull(commit.failureReason)
         assertEquals(listOf(ResolveRequest("FallbackUser", authenticatedUuid)), userService.createCalls)
+        assertEquals(userUUID, commit.credentialToSubmit?.getBoundUserUUID())
     }
 
-    private fun invokeEnsureCredential(
-        handler: HyperZonePlayer,
-        result: YggdrasilAuthResult.Success
-    ) = service.prepareCredentialForSuccessfulAuth(handler, result)
+    @Test
+    fun `prepare is read-only and findBoundProfileId does not create entries`() {
+        val authenticatedUuid = UUID.fromString("77777777-7777-7777-7777-777777777777")
+        val userUUID = UUID.fromString("88888888-8888-8888-8888-888888888888")
+        val handler = RecordingHyperZonePlayer()
+        val result = successResult(entryId = "mojang", userName = "BoundUser", uuid = authenticatedUuid)
+
+        setConfigs(entryConfig("mojang", true))
+        entryStore.records += EntryRecord("mojang", "BoundUser", authenticatedUuid, userUUID)
+        userService.allowResolve("BoundUser", authenticatedUuid, User(userUUID))
+
+        val found = service.findBoundProfileIdByAuthenticatedEntry(result)
+        assertEquals(userUUID, found)
+        assertEquals(listOf(EntryRecord("mojang", "BoundUser", authenticatedUuid, userUUID)), entryStore.records)
+
+        val preparation = service.prepareCredentialForSuccessfulAuth(handler, result)
+        assertNull(preparation.failureReason)
+        assertEquals(userUUID, preparation.boundUserUUID)
+        assertEquals(userUUID, preparation.credentialToSubmit?.getBoundUserUUID())
+        assertTrue(userService.createCalls.isEmpty())
+        assertEquals(1, entryStore.records.size)
+    }
+
+    @Test
+    fun `create blocked keeps credential unbound so waiting area can guide rename or bindcode`() {
+        val authenticatedUuid = UUID.fromString("99999999-9999-9999-9999-999999999999")
+        val handler = RecordingHyperZonePlayer()
+        val result = successResult(entryId = "mojang", userName = "BlockedUser", uuid = authenticatedUuid)
+
+        setConfigs(entryConfig("mojang", true))
+
+        val preparation = service.prepareCredentialForSuccessfulAuth(handler, result)
+        assertNull(preparation.failureReason)
+        assertFalse(preparation.createAllowed)
+
+        val commit = service.commitPreparedAuth(handler, result, preparation)
+        assertNull(commit.failureReason)
+        assertNull(commit.credentialToSubmit?.getBoundUserUUID())
+        assertTrue(userService.createCalls.isEmpty())
+        assertTrue(entryStore.records.isEmpty())
+    }
+
+    @Test
+    fun `credentials carry official and skin-site login method using entry name`() {
+        val mojangUuid = UUID.fromString("55555555-5555-4555-8555-555555555555")
+        val skinUuid = UUID.fromString("66666666-6666-4666-8666-666666666666")
+        val mojangUserUUID = UUID.fromString("77777777-7777-4777-8777-777777777777")
+        val skinUserUUID = UUID.fromString("88888888-8888-4888-8888-888888888888")
+        val mojangHandler = RecordingHyperZonePlayer()
+        val skinHandler = RecordingHyperZonePlayer()
+
+        setConfigs(
+            EntryConfig().apply {
+                id = "mojang"
+                name = "Mojang Official"
+                yggdrasil = EntryConfig.YggdrasilAuthConfig().apply {
+                    url = "https://sessionserver.mojang.com/session/minecraft/hasJoined?username={username}&serverId={serverId}"
+                }
+            },
+            EntryConfig().apply {
+                id = "littleskin"
+                name = "Little Skin"
+                yggdrasil = EntryConfig.YggdrasilAuthConfig().apply {
+                    url = "https://littleskin.cn/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username={username}&serverId={serverId}"
+                }
+            },
+        )
+        userService.allowResolve("Official", mojangUuid, User(mojangUserUUID))
+        userService.allowResolve("SkinUser", skinUuid, User(skinUserUUID))
+
+        val officialResult = successResult("mojang", "Official", mojangUuid)
+        val officialPrep = service.prepareCredentialForSuccessfulAuth(mojangHandler, officialResult)
+        val officialCredential = service.commitPreparedAuth(mojangHandler, officialResult, officialPrep).credentialToSubmit
+
+        val skinResult = successResult("littleskin", "SkinUser", skinUuid)
+        val skinPrep = service.prepareCredentialForSuccessfulAuth(skinHandler, skinResult)
+        val skinCredential = service.commitPreparedAuth(skinHandler, skinResult, skinPrep).credentialToSubmit
+
+        assertEquals(
+            HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL, "Mojang Official"),
+            officialCredential?.loginMethod,
+        )
+        assertEquals(
+            HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE, "Little Skin"),
+            skinCredential?.loginMethod,
+        )
+    }
 
     private fun successResult(entryId: String, userName: String, uuid: UUID): YggdrasilAuthResult.Success {
         return YggdrasilAuthResult.Success(
@@ -200,14 +306,16 @@ class YggdrasilCredentialServiceTest {
 
     private class RecordingProfileService : HyperZoneUserService {
         private val allowedResolutions = mutableMapOf<ResolveRequest, User>()
+        private val usersById = mutableMapOf<UUID, User>()
         val canCreateCalls = mutableListOf<ResolveRequest>()
         val createCalls = mutableListOf<ResolveRequest>()
 
         fun allowResolve(userName: String, uuid: UUID?, profile: User) {
             allowedResolutions[ResolveRequest(userName, uuid)] = profile
+            usersById[profile.id] = profile
         }
 
-        override fun getUser(userUUID: UUID): User? = null
+        override fun getUser(userUUID: UUID): User? = usersById[userUUID]
 
         override fun getUserByName(name: String) = null
 
@@ -240,6 +348,54 @@ class YggdrasilCredentialServiceTest {
 
         override fun bindSubmittedCredentials(player: HyperZonePlayer, userUUID: UUID): User {
             throw UnsupportedOperationException("Not used in this test")
+        }
+    }
+
+    private class FakeEntryBindingStore : EntryBindingStore {
+        val records = mutableListOf<EntryRecord>()
+
+        override fun findEntriesByUuid(entryId: String, uuid: UUID): List<EntryRecord> {
+            return records.filter { it.entryId.equals(entryId, ignoreCase = true) && it.uuid == uuid }
+        }
+
+        override fun findEntryByUuid(entryId: String, uuid: UUID): UUID? {
+            return findEntriesByUuid(entryId, uuid).map { it.userUUID }.distinct().firstOrNull()
+        }
+
+        override fun createEntry(entryId: String, name: String, uuid: UUID, pid: UUID): Boolean {
+            if (findEntriesByUuid(entryId, uuid).isNotEmpty()) {
+                return false
+            }
+            records += EntryRecord(entryId.lowercase(), name, uuid, pid)
+            return true
+        }
+
+        override fun deleteEntry(entryId: String, uuid: UUID, pid: UUID): Boolean {
+            return records.removeIf {
+                it.entryId.equals(entryId, ignoreCase = true) && it.uuid == uuid && it.userUUID == pid
+            }
+        }
+
+        override fun updateEntryName(entryId: String, uuid: UUID, newName: String): Boolean {
+            val matching = findEntriesByUuid(entryId, uuid)
+            if (matching.isEmpty()) return false
+            matching.forEach { record ->
+                val index = records.indexOf(record)
+                records[index] = record.copy(name = newName)
+            }
+            return true
+        }
+
+        override fun findEntriesByProfileId(entryId: String, userUUID: UUID): List<EntryRecord> {
+            return records.filter {
+                it.entryId.equals(entryId, ignoreCase = true) && it.userUUID == userUUID
+            }
+        }
+
+        override fun findProfileIdsByUuid(entryIds: Collection<String>, uuid: UUID): Set<UUID> {
+            val normalized = entryIds.map { it.lowercase() }.toSet()
+            return records.filter { it.entryId in normalized && it.uuid == uuid }
+                .mapTo(linkedSetOf()) { it.userUUID }
         }
     }
 

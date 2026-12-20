@@ -25,7 +25,7 @@ import icu.h2l.api.util.ConfigLoader
 import java.nio.file.Path
 
 object ProfileSkinConfigLoader {
-    private const val FILE_NAME = "profile-skin.conf"
+    private const val FILE_NAME = "profile-skin.toml"
 
     fun load(dataDirectory: Path): ProfileSkinConfig {
         return ConfigLoader.loadConfig(

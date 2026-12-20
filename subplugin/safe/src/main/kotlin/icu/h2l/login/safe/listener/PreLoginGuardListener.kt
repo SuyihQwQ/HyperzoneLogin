@@ -25,84 +25,93 @@ import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import icu.h2l.api.event.connection.OpenPreLoginEvent
 import icu.h2l.api.player.getChannel
-import icu.h2l.login.safe.SafeMessages
 import icu.h2l.login.safe.config.SafeConfig
+import icu.h2l.login.safe.config.SafeConfigSnapshot
 import icu.h2l.login.safe.service.ConnectionRateLimiter
+import icu.h2l.login.safe.service.EntryGuard
+import icu.h2l.login.safe.service.GuardedChannels
 import icu.h2l.login.safe.service.IpCooldownManager
 import icu.h2l.login.safe.service.IpConcurrentOnlineGuard
 import icu.h2l.login.safe.service.StrictModeController
 import icu.h2l.login.safe.service.UsernameValidator
+import io.netty.channel.ChannelFutureListener
 
 class PreLoginGuardListener(
-    private val config: SafeConfig,
-    private val globalRateLimiter: ConnectionRateLimiter,
-    private val ipRateLimiter: ConnectionRateLimiter,
-    private val strictGlobalRateLimiter: ConnectionRateLimiter,
-    private val strictIpRateLimiter: ConnectionRateLimiter,
-    private val ipCooldownManager: IpCooldownManager,
-    private val authFailureCooldownManager: IpCooldownManager,
-    private val strictModeController: StrictModeController,
-    private val usernameValidator: UsernameValidator,
-    private val ipConcurrentGuard: IpConcurrentOnlineGuard
+    private val entryGuard: EntryGuard,
+    private val guardedChannels: GuardedChannels,
+    private val ipConcurrentGuard: IpConcurrentOnlineGuard,
 ) {
+    constructor(
+        config: SafeConfig,
+        globalRateLimiter: ConnectionRateLimiter,
+        ipRateLimiter: ConnectionRateLimiter,
+        strictGlobalRateLimiter: ConnectionRateLimiter,
+        strictIpRateLimiter: ConnectionRateLimiter,
+        ipCooldownManager: IpCooldownManager,
+        authFailureCooldownManager: IpCooldownManager,
+        strictModeController: StrictModeController,
+        usernameValidator: UsernameValidator,
+        ipConcurrentGuard: IpConcurrentOnlineGuard,
+    ) : this(
+        entryGuard = EntryGuard(
+            settings = { SafeConfigSnapshot.fromDefaults(config) },
+            globalRateLimiter = globalRateLimiter,
+            ipRateLimiter = ipRateLimiter,
+            strictGlobalRateLimiter = strictGlobalRateLimiter,
+            strictIpRateLimiter = strictIpRateLimiter,
+            ipCooldownManager = ipCooldownManager,
+            authFailureCooldownManager = authFailureCooldownManager,
+            strictModeController = strictModeController,
+            usernameValidator = usernameValidator,
+            ipConcurrentGuard = ipConcurrentGuard,
+        ),
+        guardedChannels = GuardedChannels(),
+        ipConcurrentGuard = ipConcurrentGuard,
+    )
+
     @Subscribe(priority = Short.MAX_VALUE)
     fun onOpenPreLogin(event: OpenPreLoginEvent) {
         if (!event.allow) {
             return
         }
 
-        usernameValidator.validate(event.userName)?.let { reason ->
-            deny(event, SafeMessages.entryRejected(reason))
-            return
-        }
+        val channel = event.channel
+        val channelId = channel.id().asLongText()
+        guardedChannels.mark(channelId)
 
-        authFailureCooldownManager.getCooldownState(event.playerIp)?.let { cooldown ->
-            deny(event, SafeMessages.authFailureCooldown(cooldown.remainingSeconds))
-            return
-        }
-
-        ipCooldownManager.getCooldownState(event.playerIp)?.let { cooldown ->
-            deny(event, SafeMessages.ipCooldown(cooldown.remainingSeconds))
-            return
-        }
-
-        val strictMode = strictModeController.recordAttemptAndGetState()
-        val activeGlobalLimiter = if (strictMode.active) strictGlobalRateLimiter else globalRateLimiter
-        val activeIpRateLimiter = if (strictMode.active) strictIpRateLimiter else ipRateLimiter
-
-        if (!activeGlobalLimiter.tryAcquire("global")) {
-            ipCooldownManager.recordViolation(event.playerIp)
-            deny(event, SafeMessages.globalRateLimited(strictMode.active))
-            return
-        }
-
-        if (!activeIpRateLimiter.tryAcquire(event.playerIp)) {
-            val cooldown = ipCooldownManager.recordViolation(event.playerIp)
-            if (cooldown != null) {
-                deny(event, SafeMessages.ipRateLimited(cooldown.remainingSeconds))
-                return
+        when (val decision = entryGuard.evaluatePreLogin(
+            userName = event.userName,
+            ip = event.playerIp,
+            channelId = channelId,
+            channel = channel,
+        )) {
+            is EntryGuard.GuardDecision.Allowed -> {
+                // 预登录阶段失败时不一定触发 DisconnectEvent（玩家对象可能尚未创建）；
+                // guard 自身也会监听 channel 关闭释放槽位，这里同时清理已防护标记。
+                channel.closeFuture().addListener(ChannelFutureListener { _ ->
+                    ipConcurrentGuard.release(channelId)
+                    guardedChannels.remove(channelId)
+                })
             }
 
-            deny(event, if (strictMode.active) SafeMessages.ipRateLimitedStrict() else SafeMessages.ipRateLimited(null))
-            return
-        }
-
-        // 同 IP 同时在线限额：在所有前置检查通过后才占用一个并发槽位。
-        // 槽位随连接断开（DisconnectEvent）释放，因此这里若拒绝则不会有残留计数。
-        if (!ipConcurrentGuard.tryReserve(event.playerIp, event.channel.id().asShortText())) {
-            deny(event, SafeMessages.ipConcurrentLimitReached(config.ipLimit.max))
+            is EntryGuard.GuardDecision.Denied -> {
+                event.allow = false
+                event.disconnectMessage = decision.message
+                ipConcurrentGuard.release(channelId)
+                guardedChannels.remove(channelId)
+            }
         }
     }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
-        // 释放该连接在 ipConcurrentGuard 中占用的并发槽位。
-        runCatching { ipConcurrentGuard.release(event.player.getChannel().id().asShortText()) }
-    }
-
-    private fun deny(event: OpenPreLoginEvent, message: net.kyori.adventure.text.Component) {
-        event.allow = false
-        event.disconnectMessage = message
+        val channelId = try {
+            event.player.getChannel().id().asLongText()
+        } catch (_: Throwable) {
+            return
+        }
+        // 释放该连接在 ipConcurrentGuard 中占用的并发槽位（release 幂等）。
+        ipConcurrentGuard.release(channelId)
+        guardedChannels.remove(channelId)
     }
 }
-

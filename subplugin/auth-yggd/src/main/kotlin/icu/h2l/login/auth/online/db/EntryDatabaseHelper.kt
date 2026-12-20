@@ -44,54 +44,63 @@ data class EntryRecord(
 class EntryDatabaseHelper(
     private val databaseManager: HyperZoneDatabaseManager,
     private val entryTableManager: EntryTableManager
-) {
-    fun findEntryByUuid(entryId: String, uuid: UUID): UUID? {
-        val entryTable = entryTableManager.getEntryTable(entryId) ?: return null
+) : EntryBindingStore {
+    /**
+     * 按入口 + 渠道 UUID 读取全部绑定行（只读）。
+     */
+    override fun findEntriesByUuid(entryId: String, uuid: UUID): List<EntryRecord> {
+        val entryTable = entryTableManager.getEntryTable(entryId) ?: return emptyList()
 
         return databaseManager.executeTransaction {
-            val matchedProfileIds = entryTable.selectAll().where { entryTable.uuid eq uuid }
-                .map { it[entryTable.pid] }
-
-            val distinctUserUUIDs = matchedProfileIds.distinct()
-            if (distinctUserUUIDs.size > 1) {
-                warn { "Entry $entryId 中 UUID=$uuid 存在多个 userUUID 绑定: $distinctUserUUIDs" }
-            }
-
-            distinctUserUUIDs.firstOrNull()
+            entryTable.selectAll().where { entryTable.uuid eq uuid }
+                .map { row ->
+                    EntryRecord(
+                        entryId = entryId.lowercase(),
+                        name = row[entryTable.name],
+                        uuid = row[entryTable.uuid],
+                        userUUID = row[entryTable.pid],
+                    )
+                }
         }
     }
 
-    fun createEntry(entryId: String, name: String, uuid: UUID, pid: UUID): Boolean {
+    /**
+     * 按入口 + 渠道 UUID 查询绑定的 HZL User UUID（只读）。
+     *
+     * 若同一 UUID 存在多个不同 userUUID 绑定，记录警告并返回第一条。
+     */
+    override fun findEntryByUuid(entryId: String, uuid: UUID): UUID? {
+        val records = findEntriesByUuid(entryId, uuid)
+        val distinctUserUUIDs = records.map { it.userUUID }.distinct()
+        if (distinctUserUUIDs.size > 1) {
+            warn { "Entry $entryId 中 UUID=$uuid 存在多个 userUUID 绑定: $distinctUserUUIDs" }
+        }
+        return distinctUserUUIDs.firstOrNull()
+    }
+
+    /**
+     * 插入一条新的入口绑定记录（只插入，不更新）。
+     *
+     * 当入口表不存在、同一渠道 UUID 已存在任何绑定行、或插入发生异常时返回 false；
+     * 已存在记录的名称更新必须由调用方显式调用 [updateEntryName]。
+     */
+    override fun createEntry(entryId: String, name: String, uuid: UUID, pid: UUID): Boolean {
         val entryTable = entryTableManager.getEntryTable(entryId) ?: return false
 
         return try {
             databaseManager.executeTransaction {
-                val existingBindings = entryTable.selectAll().where { entryTable.uuid eq uuid }
-                    .map { row -> row[entryTable.pid] to row[entryTable.name] }
-
-                when {
-                    existingBindings.isEmpty() -> {
-                        entryTable.insert {
-                            it[entryTable.name] = name
-                            it[entryTable.uuid] = uuid
-                            it[entryTable.pid] = pid
-                        }
+                val existingCount = entryTable.selectAll().where { entryTable.uuid eq uuid }.count()
+                if (existingCount > 0) {
+                    warn {
+                        "创建入口记录失败: Entry $entryId 中 UUID=$uuid 已存在绑定，拒绝重复插入（如需改名请显式调用 updateEntryName）"
                     }
-
-                    existingBindings.any { (existingPid, _) -> existingPid != pid } -> {
-                        warn {
-                            "创建入口记录失败: Entry $entryId 中 UUID=$uuid 已绑定到其他 userUUID=${existingBindings.map { it.first }.distinct()}，拒绝改绑到 $pid"
-                        }
-                        return@executeTransaction false
-                    }
-
-                    existingBindings.any { (_, existingName) -> existingName != name } -> {
-                        entryTable.update({ entryTable.uuid eq uuid }) {
-                            it[entryTable.name] = name
-                        }
-                    }
+                    return@executeTransaction false
                 }
-
+                entryTable.insert {
+                    it[entryTable.name] = name
+                    it[entryTable.uuid] = uuid
+                    it[entryTable.pid] = pid
+                }
                 true
             }
         } catch (e: Exception) {
@@ -105,7 +114,7 @@ class EntryDatabaseHelper(
      *
      * 只删除渠道入口绑定，不触碰 HZL User 与 InGameProfile。
      */
-    fun deleteEntry(entryId: String, uuid: UUID, pid: UUID): Boolean {
+    override fun deleteEntry(entryId: String, uuid: UUID, pid: UUID): Boolean {
         val entryTable = entryTableManager.getEntryTable(entryId) ?: return false
 
         return try {
@@ -120,7 +129,7 @@ class EntryDatabaseHelper(
         }
     }
 
-    fun updateEntryName(entryId: String, uuid: UUID, newName: String): Boolean {
+    override fun updateEntryName(entryId: String, uuid: UUID, newName: String): Boolean {
         val entryTable = entryTableManager.getEntryTable(entryId) ?: return false
 
         return try {
@@ -150,7 +159,7 @@ class EntryDatabaseHelper(
         }
     }
 
-    fun findEntriesByProfileId(entryId: String, userUUID: UUID): List<EntryRecord> {
+    override fun findEntriesByProfileId(entryId: String, userUUID: UUID): List<EntryRecord> {
         val entryTable = entryTableManager.getEntryTable(entryId) ?: return emptyList()
 
         return databaseManager.executeTransaction {
@@ -206,7 +215,7 @@ class EntryDatabaseHelper(
         }
     }
 
-    fun findProfileIdsByUuid(entryIds: Collection<String>, uuid: UUID): Set<UUID> {
+    override fun findProfileIdsByUuid(entryIds: Collection<String>, uuid: UUID): Set<UUID> {
         val result = linkedSetOf<UUID>()
         entryIds.forEach { entryId ->
             val entryTable = entryTableManager.getEntryTable(entryId) ?: return@forEach

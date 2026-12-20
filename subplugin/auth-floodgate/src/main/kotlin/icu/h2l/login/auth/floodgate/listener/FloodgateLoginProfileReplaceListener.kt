@@ -87,6 +87,6 @@ class FloodgateLoginProfileReplaceListener {
     }
 
     private fun playerLabel(player: HyperZonePlayer): String {
-        return player.getProxyPlayerOrNull()?.username ?: player.userUUID?.toString() ?: "<unknown>"
+        return player.getProxyPlayerOrNull()?.username ?: player.logLabel
     }
 }

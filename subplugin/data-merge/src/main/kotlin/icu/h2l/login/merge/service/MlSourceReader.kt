@@ -81,7 +81,7 @@ class MlSourceReader(
                 } catch (ex: SQLException) {
                     if (ex.message?.contains("90048") == true) {
                         throw IllegalStateException(
-                            "检测到 H2 数据库版本不兼容（90048）。当前驱动无法直接读取该 .mv.db，请先用旧版 H2 导出脚本再导入到 2.x，或在 merge-ml.conf 的 source.h2.jdbcUrl 填入可访问的兼容数据源 URL。原始错误: ${ex.message}",
+                            "检测到 H2 数据库版本不兼容（90048）。当前驱动无法直接读取该 .mv.db，请先用旧版 H2 导出脚本再导入到 2.x，或在 merge-ml.toml 的 source.h2.jdbcUrl 填入可访问的兼容数据源 URL。原始错误: ${ex.message}",
                             ex
                         )
                     }
@@ -116,7 +116,7 @@ class MlSourceReader(
         val expectedFiles = candidateFiles.joinToString(" / ") { "'$it'" }
         throw IllegalStateException(
             "未找到 ML H2 数据库文件，请先将 MultiLogin 数据库文件放到 $expectedFiles，" +
-                "或修改 merge-ml.conf 中的 source.h2.path / source.h2.jdbcUrl，避免 H2 自动创建空库。"
+                "或修改 merge-ml.toml 中的 source.h2.path / source.h2.jdbcUrl，避免 H2 自动创建空库。"
         )
     }
 

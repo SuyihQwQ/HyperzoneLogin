@@ -21,17 +21,58 @@
 
 package icu.h2l.login.auth.floodgate.config
 
+import icu.h2l.api.config.HZLConfig
+import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.util.ConfigLoader
 import java.nio.file.Path
 
+/**
+ * `auth-floodgate.toml` 的加载与热重载入口。
+ *
+ * 加载后注册到 [HZLConfigRegistry]，读取处通过 [getConfig] 获取最新值，
+ * 从而支持 `/hzl reload` 与 `/hzl config regenerate`。
+ */
 object FloodgateAuthConfigLoader {
-    private const val FILE_NAME = "auth-floodgate.conf"
+    const val FILE_NAME = "auth-floodgate.toml"
+    const val REGISTRY_NAME = "auth-floodgate"
+
+    @Volatile
+    private var config: FloodgateAuthConfig = FloodgateAuthConfig()
+
+    @Volatile
+    private var configAccess: HZLConfig<FloodgateAuthConfig>? = null
 
     fun load(dataDirectory: Path): FloodgateAuthConfig {
-        return ConfigLoader.loadConfig(
+        val loaded = ConfigLoader.loadConfig(
             dataDirectory = dataDirectory,
             fileName = FILE_NAME,
             defaultProvider = { FloodgateAuthConfig() }
         )
+        val access = object : HZLConfig<FloodgateAuthConfig>(
+            dataDirectory = dataDirectory,
+            fileName = FILE_NAME,
+            defaultProvider = { FloodgateAuthConfig() },
+        ) {}
+        access.reload()
+        configAccess = access
+        HZLConfigRegistry.register(REGISTRY_NAME, access)
+        config = loaded
+        FloodgateDebug.configure(loaded.debug)
+        return loaded
+    }
+
+    /**
+     * 读取当前生效配置；已注册访问器时从注册表缓存读取最新值。
+     */
+    fun getConfig(): FloodgateAuthConfig {
+        val access = configAccess ?: return config
+        val latest = FloodgateAuthConfig().apply {
+            (access.get("config.floodgate.strip-prefix") as? Boolean)?.let { stripUsernamePrefix = it }
+            (access.get("config.floodgate.pass-uuid") as? Boolean)?.let { passFloodgateUuidToProfileResolve = it }
+            (access.get("config.floodgate.auto-bind-linked-uuid") as? Boolean)?.let { autoBindLinkedUuid = it }
+            (access.get("config.floodgate.debug") as? Boolean)?.let { debug = it }
+        }
+        FloodgateDebug.configure(latest.debug)
+        return latest
     }
 }

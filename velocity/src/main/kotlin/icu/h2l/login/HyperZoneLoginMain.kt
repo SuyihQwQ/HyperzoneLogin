@@ -33,6 +33,7 @@ import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.message.HyperZoneMessageServiceProvider
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.net.BackendChannelHandlerRegistry
+import icu.h2l.api.net.ClientChannelHandlerRegistry
 import icu.h2l.api.net.HyperZoneNet
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.profile.HyperZoneCredentialFlowProvider
@@ -104,9 +105,9 @@ class HyperZoneLoginMain(
     lateinit var messageService: MessageService
     lateinit var loginManager: LoginManager
 
-    /** 核心配置（`core.conf`）的跨模块访问器。 */
+    /** 核心配置（`core.toml`）的跨模块访问器。 */
     private val coreConfigAccess: HZLConfig<CoreConfig> by lazy {
-        object : HZLConfig<CoreConfig>(dataDirectory, "core.conf", { CoreConfig() }) {}
+        object : HZLConfig<CoreConfig>(dataDirectory, "core.toml", { CoreConfig() }) {}
     }
 
     val serverAdapter: HyperZoneVServerAdapter?
@@ -124,14 +125,26 @@ class HyperZoneLoginMain(
         override val backendChannelHandlers: BackendChannelHandlerRegistry
             get() = backendChannelHandlersHolder
                 ?: throw IllegalStateException("后端 channel handler 注册器尚未初始化")
+
+        override val clientChannelHandlers: ClientChannelHandlerRegistry
+            get() = clientChannelHandlersHolder
+                ?: throw IllegalStateException("客户端 channel handler 注册器尚未初始化")
     }
 
     @Volatile
     private var backendChannelHandlersHolder: BackendChannelHandlerRegistry? = null
 
+    @Volatile
+    private var clientChannelHandlersHolder: ClientChannelHandlerRegistry? = null
+
     /** 由核心网络注入模块安装后端 initializer 后写入。 */
     fun setBackendChannelHandlers(registry: BackendChannelHandlerRegistry) {
         backendChannelHandlersHolder = registry
+    }
+
+    /** 由核心网络注入模块安装客户端 initializer 后写入。 */
+    fun setClientChannelHandlers(registry: ClientChannelHandlerRegistry) {
+        clientChannelHandlersHolder = registry
     }
 
     companion object {
@@ -157,13 +170,13 @@ class HyperZoneLoginMain(
         val startConfig = StartConfigLoader.load(dataDirectory)
         if (!startConfig.ready) {
             logger.error("================================================================")
-            logger.error("  你看起来似乎还没准备好，请先配置 start.conf 再继续使用 HyperZoneLogin")
+            logger.error("  你看起来似乎还没准备好，请先配置 start.toml 再继续使用 HyperZoneLogin")
             logger.error("  It seems you are not ready yet.")
-            logger.error("  Please configure start.conf before using HyperZoneLogin.")
+            logger.error("  Please configure start.toml before using HyperZoneLogin.")
             logger.error("================================================================")
             return
         }
-        // ── 第二步：根据 start.conf 中的 language 初始化配置注释 i18n 服务 ──────────
+        // ── 第二步：根据 start.toml 中的 language 初始化配置注释 i18n 服务 ──────────
         ConfigCommentTranslatorProvider.bind(ConfigCommentI18nService(dataDirectory, logger, startConfig.language))
         loadCoreConfig()
         credentialChannelRegistry = CredentialChannelRegistryImpl()
@@ -262,6 +275,7 @@ class HyperZoneLoginMain(
 
 //        最后加载嵌入式子模块
         registerConfiguredEmbeddedModules()
+        fireTableSchemaCreateAll()
         // External modules (auth-offline, auth-yggd, data-merge) will be loaded as
         // separate Velocity plugins and should call `registerModule(...)` on this
         // main plugin during their own initialization.
@@ -295,8 +309,24 @@ class HyperZoneLoginMain(
         }
     }
 
+    /**
+     * 通知已注册的核心/模块表管理器执行 CREATE_ALL 结构维护。
+     *
+     * 各模块仍会在自身 register 阶段确保建表；这里让 `TableSchemaEvent.CREATE_ALL`
+     * 成为真实触发的统一结构检查入口（幂等）。
+     */
+    private fun fireTableSchemaCreateAll() {
+        runCatching {
+            proxy.eventManager.fire(
+                icu.h2l.api.event.db.TableSchemaEvent(icu.h2l.api.event.db.TableSchemaAction.CREATE_ALL)
+            ).join()
+        }.onFailure { throwable ->
+            logger.error("执行 TableSchemaEvent(CREATE_ALL) 失败: ${throwable.message}", throwable)
+        }
+    }
+
     private fun registerConfiguredEmbeddedModules() {
-        registerBackendHzlimboEmbeddedModule()
+        registerBackendNanolimboEmbeddedModule()
         registerEmbeddedModule(EmbeddedModuleRegistry.authFloodgate, coreConfig.modules.authFloodgate)
         registerEmbeddedModule(EmbeddedModuleRegistry.authOffline, coreConfig.modules.authOffline)
         registerEmbeddedModule(EmbeddedModuleRegistry.authYggd, coreConfig.modules.authYggd)
@@ -304,11 +334,13 @@ class HyperZoneLoginMain(
         registerEmbeddedModule(EmbeddedModuleRegistry.profileSkin, coreConfig.modules.profileSkin)
         registerEmbeddedModule(EmbeddedModuleRegistry.dataMerge, coreConfig.modules.dataMerge)
         registerEmbeddedModule(EmbeddedModuleRegistry.helperChatSession, coreConfig.modules.helperChatSession)
+        registerEmbeddedModule(EmbeddedModuleRegistry.compatRaknet, coreConfig.modules.compatRaknet)
+        registerEmbeddedModule(EmbeddedModuleRegistry.ipjoinBroadcast, coreConfig.modules.ipjoinBroadcast)
     }
 
-    private fun registerBackendHzlimboEmbeddedModule() {
-        val spec = EmbeddedModuleRegistry.backendHzlimbo
-        if (!coreConfig.modules.backendHzlimbo) {
+    private fun registerBackendNanolimboEmbeddedModule() {
+        val spec = EmbeddedModuleRegistry.backendNanolimbo
+        if (!coreConfig.modules.backendNanolimbo) {
             registerEmbeddedModule(spec, false)
             return
         }
@@ -324,7 +356,7 @@ class HyperZoneLoginMain(
 
     private fun registerEmbeddedModule(spec: EmbeddedModuleSpec, enabled: Boolean) {
         if (!enabled) {
-            logger.info("内置模块已禁用: ${spec.displayName} (modules.conf -> ${spec.configKey}=false)")
+            logger.info("内置模块已禁用: ${spec.displayName} (core.toml -> ${spec.configKey}=false)")
             return
         }
 
@@ -363,8 +395,27 @@ class HyperZoneLoginMain(
      * Trigger re-join authentication flow in the active waiting-area implementation.
      */
     fun triggerVServerReJoinForPlayer(player: com.velocitypowered.api.proxy.Player) {
+        val hyperPlayer = HyperZonePlayerManager.getByPlayerOrNull(player)
+        if (hyperPlayer?.hasAttachedUser() == true) {
+            messageService.send(player, MessageKeys.HzlCommand.REAUTH_ALREADY_VERIFIED)
+            return
+        }
         serverAdapter?.reJoin(player)
             ?: messageService.send(player, MessageKeys.HzlCommand.AUTH_FLOW_UNAVAILABLE)
+    }
+
+    /**
+     * 插件关闭时的清理：停止登录 claim 执行器并关闭数据库连接池。
+     */
+    fun onDisable() {
+        if (::loginManager.isInitialized) {
+            runCatching { loginManager.close() }
+                .onFailure { logger.warn("关闭 LoginManager 执行器失败: ${it.message}", it) }
+        }
+        if (::databaseManager.isInitialized) {
+            runCatching { databaseManager.disconnect() }
+                .onFailure { logger.warn("关闭数据库连接失败: ${it.message}", it) }
+        }
     }
 
     private fun normalizeVServerMode(rawMode: String): String {
@@ -391,6 +442,9 @@ class HyperZoneLoginMain(
 
     fun reloadRuntimeConfigs() {
         loadCoreConfig()
+        // 刷新所有已注册模块配置（safe / auth-* / helper-chatsession / compat-raknet 等），
+        // 使 /hzl reload 对模块配置真正生效；模块通过覆写 HZLConfig.reload() 同步运行时快照。
+        HZLConfigRegistry.reloadAll()
         if (::messageService.isInitialized) {
             messageService.load(coreConfig.messages)
         }
@@ -422,7 +476,7 @@ class HyperZoneLoginMain(
     private fun loadCoreConfig() {
         val config = ConfigLoader.loadConfig<CoreConfig>(
             dataDirectory = dataDirectory,
-            fileName = "core.conf",
+            fileName = "core.toml",
             defaultProvider = { CoreConfig() }
         )
         coreConfig = config

@@ -1,0 +1,4 @@
+# CompatRaknetConfig
+"config.compat-raknet.enabled" = "是否启用 Raknetify2 兼容处理；设为 false 时不调整客户端登录 pipeline 顺序"
+"config.compat-raknet.defer-login-handler" = "是否延迟插入 HZL 登录处理器到 channelActive，使 Raknetify2 监听器先收到登录包"
+"config.compat-raknet.debug" = "启用 Raknetify2 客户端 pipeline 兼容处理的调试日志"

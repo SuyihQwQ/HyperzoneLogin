@@ -24,8 +24,10 @@ package icu.h2l.login.inject.network
 import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.MinecraftConnection
 import icu.h2l.api.HyperZoneApi
+import icu.h2l.api.net.ClientChannelHandlerRegistry
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.inject.network.listener.NetworkInjectListener
+import icu.h2l.login.inject.network.netty.ClientTypeMarkerHandler
 import icu.h2l.login.inject.network.netty.HZLChannelInitializer
 import icu.h2l.login.inject.network.netty.HZLServerChannelInitializer
 import icu.h2l.login.inject.network.netty.NettyLoginSessionHandler
@@ -33,6 +35,8 @@ import icu.h2l.login.inject.network.netty.replacer.LoginProfilePacketReplacer
 import icu.h2l.login.inject.network.netty.replacer.ServerLoginSuccessPacketReplacer
 import icu.h2l.login.reflect.VelocityInternalAccess
 import icu.h2l.login.vServer.backend.compat.BackendWaitingAreaPlayerInfoFilter
+import io.netty.channel.Channel
+import io.netty.channel.ChannelHandler
 
 /**
  * 核心网络注入入口。
@@ -57,13 +61,33 @@ object VelocityNetworkModule {
 
 //        发送到玩家方向（客户端）
         val client = HZLServerChannelInitializer.install(connectionManager)
-        client.registerBefore("h2l_login_handler") { channel ->
+        // 客户端类型协作标记（如 GeyserNetease 在登录完成后发送 hzl:client-type=netease）；
+        // 需先于登录处理器挂载，确保登录完成后即可观察到该插件消息。
+        client.registerBefore(ClientTypeMarkerHandler.HANDLER_NAME) { _ -> ClientTypeMarkerHandler() }
+        client.registerBefore(HZLServerChannelInitializer.LOGIN_HANDLER_NAME) { channel ->
             val connection = channel.pipeline().get(MinecraftConnection::class.java) ?: return@registerBefore null
             NettyLoginSessionHandler(proxy, connection, channel)
         }
         client.registerAfter("h2l_login_success_profile") { channel ->
             ServerLoginSuccessPacketReplacer(channel)
         }
+        HyperZoneLoginMain.getInstance().setClientChannelHandlers(
+            object : ClientChannelHandlerRegistry {
+                override fun register(name: String, factory: (Channel) -> ChannelHandler) {
+                    client.registerBefore(name) { channel -> factory(channel) }
+                }
+
+                override fun unregister(name: String) {
+                    client.unregisterBefore(name)
+                }
+
+                override fun deferLoginHandlerUntilActive(enabled: Boolean) {
+                    client.setDeferLoginHandlerUntilActive(enabled)
+                }
+            }
+        )
         proxy.eventManager.register(api, NetworkInjectListener(client))
+        // 若监听端口在本模块安装前已经绑定，ListenerBoundEvent 已错过；这里立即补装一次（幂等）。
+        client.retrofitExistingEndpoints()
     }
 }

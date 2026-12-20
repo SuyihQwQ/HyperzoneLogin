@@ -88,6 +88,7 @@ public final class HyperZoneLoginBootstrap implements HyperZoneApi {
 
     @Subscribe
     public void onDisable(ProxyShutdownEvent event) {
+        this.runtime.onDisable();
         if (this.metrics != null) {
             this.metrics.shutdown();
             this.metrics = null;

@@ -26,9 +26,9 @@ import icu.h2l.login.HyperZoneLoginMain
 import java.net.InetSocketAddress
 
 /**
- * limbo 虚拟等待服的识别工具。
+ * limbo 等待服的识别工具。
  *
- * 当「下层认证等待服是 limbo 虚拟服（[icu.h2l.login.config.VServerConfig.LimboConfig.enabled]）」
+ * 当「下层认证等待服是 limbo（例如内置 NanoLimbo 或外部 limbo）且 `v-server.is-limbo-backend=true`」
  * 且「当前后端连接的目标正是登录服」时，网络注入层无需再做 chatSession 拦截、档案替换等
  * 针对真实后端等待服的补偿操作，可直接让对应 handler 退役以减少计算。
  */

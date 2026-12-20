@@ -60,7 +60,7 @@ class OverVServerCommand : HyperChatCommandExecutor {
         }
 
         runCatching {
-            HyperZoneLoginMain.getInstance().loginManager.overVerify(hyperZonePlayer)
+            HyperZoneLoginMain.getInstance().loginManager.overVerifyBySlowTestCommand(hyperZonePlayer)
         }.onFailure { throwable ->
             HyperZoneLoginMain.getInstance().logger.warn(
                 "玩家 ${hyperZonePlayer.logLabel} 通过 /over 完成慢测试验证失败: ${throwable.message}",

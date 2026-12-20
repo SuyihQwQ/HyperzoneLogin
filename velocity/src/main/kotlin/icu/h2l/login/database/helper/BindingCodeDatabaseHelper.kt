@@ -75,6 +75,15 @@ class BindingCodeDatabaseHelper(
         }
     }
 
+    override fun findCreatedAt(code: String): Long? {
+        return databaseManager.executeTransaction {
+            table.selectAll().where { table.code eq code }
+                .limit(1)
+                .map { it[table.createdAt] }
+                .firstOrNull()
+        }
+    }
+
     override fun consume(code: String): Boolean {
         return try {
             databaseManager.executeTransaction {

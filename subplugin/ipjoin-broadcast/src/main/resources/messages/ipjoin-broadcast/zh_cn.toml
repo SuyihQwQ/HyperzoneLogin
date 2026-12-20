@@ -1,0 +1,14 @@
+[ipjoin-broadcast]
+# 玩家进入游戏区时的广播模板（MiniMessage）。
+# 占位符：<player> 玩家名、<ip> 玩家 IP、<location> IP 归属地、<login-method> 登录方式。
+# 原独立插件默认文案：&6[广播] &a{player} &f进服啦 IP归属地 &b{location}
+broadcast = "<gold>[广播]</gold> <green><player></green> <white>进服啦 IP归属地</white> <aqua><location></aqua> <gray>登录方式：</gray><yellow><login-method></yellow>"
+# 归属地查询失败或无法获取 IP 时替换 <location>/<ip> 的文本。
+unknown = "<gray>未知</gray>"
+# 登录方式展示文本（按接收者语言渲染）。
+login-method-yggdrasil-official = "正版"
+login-method-yggdrasil-skin-site = "<name>"
+login-method-floodgate-international = "国际基岩版"
+login-method-floodgate-netease = "网易基岩版"
+login-method-offline = "离线登录"
+login-method-unknown = "未知"

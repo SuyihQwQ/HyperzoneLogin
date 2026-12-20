@@ -39,6 +39,15 @@ class YggdrasilModuleConfig {
     // 同组入口在 UUID 一致时自动共用同一个 HZL User 绑定。
     @Comment("config.yggdrasil.link-groups")
     var linkGroups: MutableMap<String, MutableList<String>> = mutableMapOf(
-        "offical" to mutableListOf("mojang","littleskin")
+        "offical" to mutableListOf("mojang", "littleskin")
     )
+
+    // 第一批次（数据库已命中入口）验证失败时，是否回退到全量并发第二批次。
+    @Comment("config.yggdrasil.first-batch-fallback")
+    var firstBatchFallback: Boolean = true
+
+    // Yggdrasil 验证总超时时间（毫秒），覆盖两批次与重试的总耗时。
+    // 默认 10000ms，低于核心 LoginManager 默认的 12000ms 调度超时。
+    @Comment("config.yggdrasil.total-timeout")
+    var totalTimeoutMillis: Int = 10_000
 }

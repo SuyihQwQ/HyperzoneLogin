@@ -22,7 +22,11 @@
 package icu.h2l.login.player
 
 import icu.h2l.api.player.ClientLoginIdentity
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.util.RemapUtils
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.util.*
@@ -67,6 +71,50 @@ class VelocityHyperZonePlayerTest {
         player.markLoginSuccessIdentity(inGameIdentity)
 
         assertEquals(inGameIdentity, player.loginSuccessIdentity)
+    }
+
+    @Test
+    fun `login method prefers runtime override and falls back to credential`() {
+        val credential = mockk<icu.h2l.api.profile.HyperZoneCredential>(relaxed = true)
+        every { credential.loginMethod } returns HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL)
+        val player = VelocityHyperZonePlayer(
+            loginIdentity = ClientLoginIdentity("ClientName", UUID.randomUUID()),
+            isOnlinePlayer = true,
+        )
+
+        assertNull(player.loginMethod)
+        player.bindSubmittedCredential(credential)
+        assertEquals(HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL), player.loginMethod)
+
+        player.updateLoginMethod(HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE))
+        assertEquals(HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE), player.loginMethod)
+
+        player.clearSubmittedCredential()
+        assertNull(player.loginMethod)
+    }
+
+    @Test
+    fun `registration name override falls back to submitted credential and clears cleanly`() {
+        val credential = mockk<icu.h2l.api.profile.HyperZoneCredential>(relaxed = true)
+        every { credential.getRegistrationName() } returns "CredentialName"
+        val player = VelocityHyperZonePlayer(
+            loginIdentity = ClientLoginIdentity("ClientName", UUID.randomUUID()),
+            isOnlinePlayer = false,
+        )
+
+        assertNull(player.registrationName)
+        player.bindSubmittedCredential(credential)
+        assertEquals("CredentialName", player.registrationName)
+
+        player.applyRegistrationName("Renamed")
+        assertEquals("Renamed", player.registrationName)
+
+        player.clearRegistrationName()
+        assertEquals("CredentialName", player.registrationName)
+
+        player.applyRegistrationName("RenamedAgain")
+        player.clearUserCache()
+        assertNull(player.registrationName)
     }
 }
 

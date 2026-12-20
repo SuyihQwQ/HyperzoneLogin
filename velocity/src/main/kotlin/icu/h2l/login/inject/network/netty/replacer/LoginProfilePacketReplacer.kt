@@ -38,6 +38,8 @@ import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.util.debugNetworkRewrite
 import icu.h2l.login.util.hasSemanticGameProfileDifference
+import icu.h2l.login.util.resolveForwardedPlayerIp
+import icu.h2l.login.util.resolveRequestedForwardingVersionFromResponse
 import icu.h2l.login.vServer.limbo.LimboVServer
 import io.netty.buffer.ByteBuf
 import io.netty.channel.Channel
@@ -60,10 +62,6 @@ internal fun shouldRewriteLoginProfile(currentProfile: GameProfile, expectedProf
 class LoginProfilePacketReplacer(
     private val channel: Channel
 ) : ChannelOutboundHandlerAdapter() {
-    companion object {
-        private const val MODERN_FORWARDING_SIGNATURE_LENGTH = 32
-    }
-
     private lateinit var player: Player
     private lateinit var hyperPlayer: HyperZonePlayer
     private lateinit var targetServerName: String
@@ -94,43 +92,16 @@ class LoginProfilePacketReplacer(
 //            return msg
 //        }
 
-        val requestedForwardingVersion = resolveRequestedForwardingVersion(msg.content())
+        val requestedForwardingVersion = resolveRequestedForwardingVersionFromResponse(msg.content())
         val forwardingData = PlayerDataForwarding.createForwardingData(
             config.forwardingSecret,
-            getPlayerRemoteAddressAsString(),
+            resolveForwardedPlayerIp(getPlayerRemoteAddressAsString()),
             player.protocolVersion,
             replacedProfile,
             player.identifiedKey,
             requestedForwardingVersion,
         )
         return LoginPluginResponsePacket(msg.id, true, forwardingData)
-    }
-
-    private fun resolveRequestedForwardingVersion(content: ByteBuf?): Int {
-        if (content == null) {
-            debugNetworkRewrite {
-                "[ProfileSkinFlow] modern forwarding version missing content, fallback=${PlayerDataForwarding.MODERN_DEFAULT}, target=$targetServerName"
-            }
-            return PlayerDataForwarding.MODERN_DEFAULT
-        }
-
-        val readableBytes = content.readableBytes()
-        if (readableBytes <= MODERN_FORWARDING_SIGNATURE_LENGTH) {
-            debugNetworkRewrite {
-                "[ProfileSkinFlow] modern forwarding version payload too short, fallback=${PlayerDataForwarding.MODERN_DEFAULT}, readableBytes=$readableBytes, target=$targetServerName"
-            }
-            return PlayerDataForwarding.MODERN_DEFAULT
-        }
-
-        val duplicate = content.duplicate()
-        duplicate.skipBytes(MODERN_FORWARDING_SIGNATURE_LENGTH)
-        return runCatching {
-            ProtocolUtils.readVarInt(duplicate)
-        }.onFailure { throwable ->
-            debugNetworkRewrite {
-                "[ProfileSkinFlow] modern forwarding version decode failed, fallback=${PlayerDataForwarding.MODERN_DEFAULT}, readableBytes=$readableBytes, target=$targetServerName, reason=${throwable.message}"
-            }
-        }.getOrDefault(PlayerDataForwarding.MODERN_DEFAULT)
     }
 
     private fun getPlayerRemoteAddressAsString(): String {
@@ -179,10 +150,11 @@ class LoginProfilePacketReplacer(
                 ctx.fireExceptionCaught(t)
             } catch (_: Throwable) {
                 // ignore
-            }finally {
-//                出错了就马上跑掉
-                retire()
+            } finally {
+                // 出错了也先退役，但不能吞掉原始登录包或让 promise 悬挂。
+                runCatching { retire() }
             }
+            super.write(ctx, msg, promise)
         }
     }
 

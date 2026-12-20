@@ -27,17 +27,17 @@ plugins {
 }
 
 dependencies {
-    // Build as a standalone Velocity plugin; reference API at compile time only
+    // Build as a standalone Velocity plugin; reference API at compile time only.
+    // 不依赖其他认证模块的类：目标模块表结构由本模块 api/db 下的镜像 Table 定义。
     compileOnly(project(":api"))
-    // The auth modules are separate plugins; keep compileOnly if you reference them
-    compileOnly(project(":subplugin:auth-yggd"))
-    compileOnly(project(":subplugin:auth-offline"))
-    compileOnly(project(":subplugin:auth-floodgate"))
 
     compileOnly(libs.velocityApi)
     compileOnly(libs.brigadier)
 
+    // 源库 JDBC 驱动与 H2 由运行库清单在启动时下载注入，保证独立部署时可用。
     needPackageCompileOnly(libs.h2)
+    needPackageCompileOnly(libs.sqliteJdbc)
+    needPackageCompileOnly(libs.mysql)
 
     compileOnly(libs.exposedCore)
     compileOnly(libs.exposedJdbc)
@@ -47,6 +47,14 @@ dependencies {
 
     testImplementation(platform(libs.junitBom))
     testImplementation(libs.junitJupiter)
+    testImplementation(project(":api"))
+    testImplementation(libs.velocityApi)
+    testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
+    testImplementation(libs.configurateExtraKotlin)
+    testImplementation(libs.exposedCore)
+    testImplementation(libs.exposedJdbc)
+    testImplementation("io.mockk:mockk:1.13.17")
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

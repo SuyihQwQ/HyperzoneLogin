@@ -1,0 +1,11 @@
+{
+  "id": "hzl-compat-raknet",
+  "name": "HyperZoneLogin - Compat RakNet",
+  "version": "${pluginVersion}",
+  "authors": ["ksqeib"],
+  "dependencies": [
+    {"id": "hyperzonelogin", "optional": false},
+    {"id": "raknetify", "optional": true}
+  ],
+  "main": "icu.h2l.login.compat.raknet.CompatRaknetBootstrap"
+}

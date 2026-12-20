@@ -22,10 +22,12 @@
 package icu.h2l.login.profile.skin.db
 
 import icu.h2l.api.db.HyperZoneDatabaseManager
-import icu.h2l.api.log.warn
+import icu.h2l.login.profile.skin.api.db.ProfileSkinCacheTable
 import icu.h2l.login.profile.skin.data.ProfileSkinSource
 import icu.h2l.login.profile.skin.data.ProfileSkinTextures
 import org.jetbrains.exposed.sql.ResultRow
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
@@ -43,6 +45,16 @@ data class ProfileSkinCacheRecord(
 
 internal fun isEligibleForSourceCache(record: ProfileSkinCacheRecord): Boolean {
     return record.sourceCacheEligible != false
+}
+
+/**
+ * 一条缓存行是否可以继续作为「同来源共享缓存」复用。
+ *
+ * 只有同时具备来源哈希且未被标记为不可复用（`sourceCacheEligible != false`）的行才可复用；
+ * 其它行（例如历史上持久化过的 fallback 行）只对单个 `skin_profile` 绑定有意义，解绑后即可清理。
+ */
+internal fun isReusableSourceCacheEntry(record: ProfileSkinCacheRecord): Boolean {
+    return !record.sourceHash.isNullOrBlank() && isEligibleForSourceCache(record)
 }
 
 internal fun hasSourceChanged(
@@ -105,21 +117,21 @@ internal fun shouldUseSharedCacheEntry(sourceHash: String?, sourceCacheEligible:
     return sourceCacheEligible && !sourceHash.isNullOrBlank()
 }
 
+/**
+ * `skin_cache` 单表 CRUD 访问层。
+ *
+ * 所有写操作都只做一件事：
+ * - [create] 只插入，主键冲突或数据库异常直接抛出，不会静默降级；
+ * - [update] 只更新，目标行不存在或数据库异常直接抛出，不会改成插入；
+ * - [deleteBySkinId] 只删除指定行。
+ *
+ * 「先查询再选择 create / update」以及跨表绑定编排由调用方（service 层）显式完成，
+ * 参见 AGENT.MD §11 / §12。
+ */
 class ProfileSkinCacheRepository(
     private val databaseManager: HyperZoneDatabaseManager,
     private val cacheTable: ProfileSkinCacheTable
 ) {
-    data class SaveResult(
-        val action: Action,
-        val record: ProfileSkinCacheRecord
-    ) {
-        enum class Action {
-            INSERTED,
-            UPDATED,
-            SKIPPED
-        }
-    }
-
     fun findBySkinId(skinId: UUID): ProfileSkinCacheRecord? {
         return databaseManager.executeTransaction {
             cacheTable.selectAll().where { cacheTable.id eq skinId }
@@ -129,6 +141,9 @@ class ProfileSkinCacheRepository(
         }
     }
 
+    /**
+     * 按来源哈希查找可复用的来源缓存行（最新的 `updated_at`）。
+     */
     fun findBySourceHash(sourceHash: String): ProfileSkinCacheRecord? {
         return databaseManager.executeTransaction {
             cacheTable.selectAll().where { cacheTable.sourceHash eq sourceHash }
@@ -138,108 +153,73 @@ class ProfileSkinCacheRepository(
         }
     }
 
-    fun save(
-        source: ProfileSkinSource?,
-        textures: ProfileSkinTextures,
-        sourceHash: String?,
-        sourceCacheEligible: Boolean
-    ): SaveResult {
-        val existing = if (shouldUseSharedCacheEntry(sourceHash, sourceCacheEligible)) {
-            databaseManager.executeTransaction {
-                cacheTable.selectAll().where { cacheTable.sourceHash eq sourceHash }
-                    .map(::toCacheRecord)
-                    .maxByOrNull(ProfileSkinCacheRecord::updatedAt)
-            }
-        } else {
-            null
-        }
-        if (shouldSkipSave(existing, source, textures, sourceHash, sourceCacheEligible)) {
-            return SaveResult(SaveResult.Action.SKIPPED, existing!!)
-        }
-
-        if (existing != null) {
-            return update(existing.skinId, source, textures, sourceHash, sourceCacheEligible)
-        }
-
-        return insert(UUID.randomUUID(), source, textures, sourceHash, sourceCacheEligible)
-    }
-
-    private fun insert(
-        skinId: UUID,
-        source: ProfileSkinSource?,
-        textures: ProfileSkinTextures,
-        sourceHash: String?,
-        sourceCacheEligible: Boolean
-    ): SaveResult {
-        val now = System.currentTimeMillis()
-        val record = ProfileSkinCacheRecord(
-            skinId = skinId,
-            sourceHash = sourceHash,
-            sourceCacheEligible = sourceCacheEligible,
-            skinUrl = source?.skinUrl,
-            skinModel = source?.model,
-            textures = textures,
-            updatedAt = now
-        )
-        return try {
-            databaseManager.executeTransaction {
-                cacheTable.insert {
-                    it[cacheTable.id] = skinId
-                    it[cacheTable.sourceHash] = sourceHash
-                    it[cacheTable.sourceCacheEligible] = sourceCacheEligible
-                    it[cacheTable.skinUrl] = source?.skinUrl
-                    it[cacheTable.skinModel] = source?.model
-                    it[cacheTable.textureValue] = textures.value
-                    it[cacheTable.textureSignature] = textures.signature
-                    it[cacheTable.updatedAt] = now
-                }
-            }
-            SaveResult(SaveResult.Action.INSERTED, record)
-        } catch (e: Exception) {
-            warn { "写入皮肤缓存失败: ${e.message}" }
-            SaveResult(SaveResult.Action.SKIPPED, record)
+    /**
+     * 按来源哈希查找任意一行（不区分 `source_cache_eligible`），用于写入前判断是否应更新既有行。
+     */
+    fun findLatestBySourceHash(sourceHash: String): ProfileSkinCacheRecord? {
+        return databaseManager.executeTransaction {
+            cacheTable.selectAll().where { cacheTable.sourceHash eq sourceHash }
+                .map(::toCacheRecord)
+                .maxByOrNull(ProfileSkinCacheRecord::updatedAt)
         }
     }
 
-    private fun update(
-        skinId: UUID,
-        source: ProfileSkinSource?,
-        textures: ProfileSkinTextures,
-        sourceHash: String?,
-        sourceCacheEligible: Boolean
-    ): SaveResult {
-        val now = System.currentTimeMillis()
-        val updated = try {
-            databaseManager.executeTransaction {
-                cacheTable.update({ cacheTable.id eq skinId }) {
-                    it[cacheTable.sourceHash] = sourceHash
-                    it[cacheTable.sourceCacheEligible] = sourceCacheEligible
-                    it[cacheTable.skinUrl] = source?.skinUrl
-                    it[cacheTable.skinModel] = source?.model
-                    it[cacheTable.textureValue] = textures.value
-                    it[cacheTable.textureSignature] = textures.signature
-                    it[cacheTable.updatedAt] = now
-                }
-            } > 0
-        } catch (e: Exception) {
-            warn { "更新皮肤缓存失败: ${e.message}" }
-            false
+    /**
+     * 读取全部缓存行，供孤儿清理与测试使用。
+     */
+    fun findAll(): List<ProfileSkinCacheRecord> {
+        return databaseManager.executeTransaction {
+            cacheTable.selectAll().map(::toCacheRecord)
         }
+    }
 
-        val record = ProfileSkinCacheRecord(
-            skinId = skinId,
-            sourceHash = sourceHash,
-            sourceCacheEligible = sourceCacheEligible,
-            skinUrl = source?.skinUrl,
-            skinModel = source?.model,
-            textures = textures,
-            updatedAt = now
-        )
-        if (updated) {
-            return SaveResult(SaveResult.Action.UPDATED, record)
+    /**
+     * 仅插入一条缓存行。已存在相同主键时由数据库报错，不覆盖既有行。
+     */
+    fun create(record: ProfileSkinCacheRecord): ProfileSkinCacheRecord {
+        databaseManager.executeTransaction {
+            cacheTable.insert {
+                it[cacheTable.id] = record.skinId
+                it[cacheTable.sourceHash] = record.sourceHash
+                it[cacheTable.sourceCacheEligible] = record.sourceCacheEligible
+                it[cacheTable.skinUrl] = record.skinUrl
+                it[cacheTable.skinModel] = record.skinModel
+                it[cacheTable.textureValue] = record.textures.value
+                it[cacheTable.textureSignature] = record.textures.signature
+                it[cacheTable.updatedAt] = record.updatedAt
+            }
         }
+        return record
+    }
 
-        return SaveResult(SaveResult.Action.SKIPPED, record)
+    /**
+     * 仅更新已存在的缓存行；目标行不存在时抛 [IllegalStateException]。
+     */
+    fun update(record: ProfileSkinCacheRecord): ProfileSkinCacheRecord {
+        val updatedRows = databaseManager.executeTransaction {
+            cacheTable.update({ cacheTable.id eq record.skinId }) {
+                it[cacheTable.sourceHash] = record.sourceHash
+                it[cacheTable.sourceCacheEligible] = record.sourceCacheEligible
+                it[cacheTable.skinUrl] = record.skinUrl
+                it[cacheTable.skinModel] = record.skinModel
+                it[cacheTable.textureValue] = record.textures.value
+                it[cacheTable.textureSignature] = record.textures.signature
+                it[cacheTable.updatedAt] = record.updatedAt
+            }
+        }
+        check(updatedRows > 0) {
+            "skin_cache row not found for update: ${record.skinId}"
+        }
+        return record
+    }
+
+    /**
+     * 删除指定缓存行；返回是否实际删除了行。
+     */
+    fun deleteBySkinId(skinId: UUID): Boolean {
+        return databaseManager.executeTransaction {
+            cacheTable.deleteWhere { cacheTable.id eq skinId } > 0
+        }
     }
 
     private fun toCacheRecord(row: ResultRow): ProfileSkinCacheRecord {
@@ -257,4 +237,3 @@ class ProfileSkinCacheRepository(
         )
     }
 }
-

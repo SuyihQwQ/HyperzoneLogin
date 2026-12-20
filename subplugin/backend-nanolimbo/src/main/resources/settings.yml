@@ -1,0 +1,89 @@
+#
+# NanoLimbo configuration (embedded backend-nanolimbo)
+# 由 HyperZoneLogin 在 outpre 模式下自动启动；修改后可用 /hzl-limbo restart 重载。
+#
+
+# 仅监听本机，由 HZL outpre 桥接直连；不要暴露到公网
+bind:
+  ip: "127.0.0.1"
+  port: 30066
+
+maxPlayers: 100
+
+ping:
+  description: "<gradient:aqua:white>认证等待区 · HyperZoneLogin</gradient>"
+  version: "<gradient:aqua:white>认证等待区</gradient>"
+  protocol: -1
+
+# Available dimensions: OVERWORLD, THE_NETHER, THE_END
+dimension: THE_END
+
+playerList:
+  enable: true
+  username: "WaitingArea"
+
+headerAndFooter:
+  enable: true
+  header: "<gradient:aqua:white>认证等待区</gradient>"
+  footer: "<gray>请按聊天栏提示完成验证，完成后会自动进入服务器</gray>"
+
+# 0 Survival / 1 Creative / 2 Adventure / 3 Spectator
+gameMode: 3
+
+secureProfile: false
+
+brandName:
+  enable: true
+  content: "HyperZoneLogin 认证等待区"
+
+# 等待区说明由 HZL 统一发送（player.enter-waiting-area），这里关闭 limbo 欢迎语避免重复刷屏；
+# 如使用外部 limbo/等待服而非内嵌 NanoLimbo，可自行启用。
+joinMessage:
+  enable: false
+  text: "<yellow>欢迎来到<gold>认证等待区</gold>。</yellow><gray>这里是临时的登录验证空间，不会影响你的存档、背包和账号数据；验证通过后会自动进入服务器。</gray>"
+
+bossBar:
+  enable: true
+  text: "<aqua>认证等待区</aqua> <gray>· 请按聊天栏提示完成验证，完成后会自动进入服务器</gray>"
+  health: 1.0
+  color: BLUE
+  division: SOLID
+
+title:
+  enable: true
+  title: "<gold><b>认证等待区</b></gold>"
+  subtitle: "<gray>请按聊天栏提示完成验证，完成后会自动进入服务器</gray>"
+  fadeIn: 10
+  stay: 100
+  fadeOut: 10
+
+# 加入时在快捷栏上方显示简短提示
+actionBar:
+  enable: true
+  text: "<gray>认证等待区 · 请按聊天栏提示完成验证</gray>"
+
+# 与 Velocity 的 player-info-forwarding-mode = "modern" 对应；
+# 模块启动时会自动把 Velocity 的 forwarding.secret 写入本目录的 forwarding.secret，
+# HZL outpre 桥接会把真实玩家 IP 和档案转发给 NanoLimbo。
+# 如改为 NONE 会丢失真实玩家 IP（safe 限流会按 127.0.0.1 统计，不推荐）。
+infoForwarding:
+  type: MODERN
+  secret: '@forwarding.secret'
+
+readTimeout: 30000
+logPlayersIp: true
+debugLevel: 2
+
+netty:
+  # Linux 可改 EPOLL/IO_URING 提升性能；Windows/macOS 使用 NIO/KQUEUE（NIO 全平台可用）
+  transportType: NIO
+  threads:
+    bossGroup: 1
+    workerGroup: 4
+
+traffic:
+  enable: true
+  maxPacketSize: 8192
+  interval: 7.0
+  maxPacketRate: 500.0
+  maxPacketBytesRate: 2048.0

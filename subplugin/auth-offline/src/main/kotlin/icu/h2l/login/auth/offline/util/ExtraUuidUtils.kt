@@ -31,11 +31,13 @@ object ExtraUuidUtils {
     private val zero: UUID = UUID.fromString("00000000-0000-0000-0000-000000000000")
 
     fun matchType(holderUUID: UUID?, name: String): OfflineUUIDType {
+        val cfg = AuthOfflineConfigLoader.getConfig().match
         if (holderUUID == null) {
-            return OfflineUUIDType.ZERO
+            // null UUID 只可能在 match.uuid.zero=true 时按 Zalith 全零语义匹配为离线；
+            // zero=false 时必须视为未知，不能绕过配置直接判离线。
+            return if (cfg.uuidMatch.zero) OfflineUUIDType.ZERO else OfflineUUIDType.UNKNOWN
         }
 
-        val cfg = AuthOfflineConfigLoader.getConfig().match
         return when {
             cfg.uuidMatch.offline && holderUUID == getNormalOfflineUUID(name) -> OfflineUUIDType.OFFLINE
             cfg.uuidMatch.pcl2.enable && PCL2UUIDUtil.isPCL2UUID(holderUUID, name) -> OfflineUUIDType.PCL

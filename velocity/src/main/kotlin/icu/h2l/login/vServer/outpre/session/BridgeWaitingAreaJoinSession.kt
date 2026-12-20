@@ -125,10 +125,13 @@ internal class BridgeWaitingAreaJoinSession(
                         messages.render(
                             player,
                             MessageKeys.BackendAuth.ENTER_FAILED_EXCEPTION,
-                            HyperZoneMessagePlaceholder.text("reason", throwable.message ?: "Unknown error"),
+                            HyperZoneMessagePlaceholder.text(
+                                "reason",
+                                throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName,
+                            ),
                         )
                     )
-                    player.disconnect(Component.text("OutPre auth backend connection failed", NamedTextColor.RED))
+                    player.disconnect(messages.render(player, MessageKeys.BackendAuth.AUTH_BACKEND_CONNECT_FAILED))
                     return@whenCompleteAsync
                 }
             }, player.connection.eventLoop())
@@ -156,7 +159,15 @@ internal class BridgeWaitingAreaJoinSession(
         val owner = boundOwner ?: return
         val wasPresent = owner.clearInitialSession(player.getChannel(), state)
         if (player.isActive) {
-            player.disconnect(Component.text(reason ?: "OutPre auth bridge disconnected", NamedTextColor.RED))
+            val disconnectMessage = if (reason != null) {
+                Component.text(reason, NamedTextColor.RED)
+            } else {
+                HyperZoneLoginMain.getInstance().messageService.render(
+                    player,
+                    MessageKeys.BackendAuth.BRIDGE_DISCONNECTED,
+                )
+            }
+            player.disconnect(disconnectMessage)
         }
         if (wasPresent) {
             logger.warn(
@@ -209,7 +220,9 @@ internal class BridgeWaitingAreaJoinSession(
             .thenRunAsync({
                 // 等待区模式在桥接前已经触发过 PostLogin，这里可以立即完成 CTD finalizeLogin。
                 handler.finishRegisteredLogin()
-                release(owner, state.returnTargetServerName)
+                owner.runWhenFloodgateSkinReady(player, hyperPlayer) {
+                    release(owner, state.returnTargetServerName)
+                }
             }, player.getChannel().eventLoop())
             .exceptionally { throwable ->
                 owner.trace(

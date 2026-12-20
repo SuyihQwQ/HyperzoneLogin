@@ -25,11 +25,14 @@ import com.mojang.brigadier.Command
 import com.velocitypowered.api.command.BrigadierCommand
 import com.velocitypowered.api.command.CommandSource
 import icu.h2l.login.merge.MergeMessages
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MergeCommand(
     private val runMlMigration: () -> String,
-    private val runAmMigration: () -> String
+    private val runAmMigration: () -> String,
+    private val executor: Executor = defaultExecutor()
 ) {
     private val running = AtomicBoolean(false)
 
@@ -61,7 +64,12 @@ class MergeCommand(
         sender.sendMessage(MergeMessages.usageAm(sender))
     }
 
-    private fun executeMigration(
+    /**
+     * 在后台执行迁移，命令立即返回，避免阻塞 Velocity 事件循环。
+     *
+     * `executor` 负责真正执行迁移；测试可注入同步执行器验证消息顺序与失败处理。
+     */
+    internal fun executeMigration(
         sender: CommandSource,
         subCommand: String,
         action: () -> String
@@ -71,20 +79,22 @@ class MergeCommand(
             return Command.SINGLE_SUCCESS
         }
 
-        try {
-            sender.sendMessage(
-                if (subCommand == "ml") MergeMessages.startMl(sender) else MergeMessages.startAm(sender)
-            )
-            val summary = action()
-
-            sender.sendMessage(MergeMessages.completed(sender, summary))
-            sender.sendMessage(
-                MergeMessages.detailLog(sender, if (subCommand == "ml") "merge-ml.log" else "merge-am.log")
-            )
-        } catch (ex: Exception) {
-            sender.sendMessage(MergeMessages.failed(sender, ex.message))
-        } finally {
-            running.set(false)
+        sender.sendMessage(
+            if (subCommand == "ml") MergeMessages.startMl(sender) else MergeMessages.startAm(sender)
+        )
+        executor.execute {
+            try {
+                val summary = action()
+                sender.sendMessage(MergeMessages.completed(sender, summary))
+                sender.sendMessage(
+                    MergeMessages.detailLog(sender, if (subCommand == "ml") "merge-ml.log" else "merge-am.log")
+                )
+            } catch (throwable: Throwable) {
+                val reason = throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.simpleName
+                sender.sendMessage(MergeMessages.failed(sender, reason))
+            } finally {
+                running.set(false)
+            }
         }
 
         return Command.SINGLE_SUCCESS
@@ -92,5 +102,11 @@ class MergeCommand(
 
     companion object {
         private const val ADMIN_PERMISSION = "hyperzonelogin.admin"
+
+        private fun defaultExecutor(): Executor {
+            return Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "hzl-data-merge").apply { isDaemon = true }
+            }
+        }
     }
 }

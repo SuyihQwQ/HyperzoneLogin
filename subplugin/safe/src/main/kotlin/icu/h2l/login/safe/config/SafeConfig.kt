@@ -30,12 +30,12 @@ class SafeConfig {
     // 全局连接频率限制
     @Comment("config.safe.global-rate-limit")
     @JvmField
-    val globalRateLimit = RateLimitConfig(maxAttempts = 80, windowSeconds = 10)
+    val globalRateLimit = GlobalRateLimitConfig(maxAttempts = 80, windowSeconds = 10)
 
     // 同 IP 连接频率限制
     @Comment("config.safe.ip-rate-limit")
     @JvmField
-    val ipRateLimit = RateLimitConfig(maxAttempts = 8, windowSeconds = 10)
+    val ipRateLimit = IpRateLimitConfig(maxAttempts = 8, windowSeconds = 10)
 
     // 同 IP 同时在线会话限额（对抗 bot：同一出口 IP 同时在线数上限）
     @Comment("config.safe.ip-limit")
@@ -62,13 +62,48 @@ class SafeConfig {
     @JvmField
     val username = UsernameConfig()
 
+    // 绕过 OpenPreLogin 的 Floodgate/在线模式连接兜底防护
+    @Comment("config.safe.bypass-guard")
+    @JvmField
+    val bypassGuard = BypassGuardConfig()
+
     @ConfigSerializable
-    class RateLimitConfig(
+    class GlobalRateLimitConfig(
         // 窗口期内最多允许的尝试次数
-        @param:Comment("config.safe.rate-limit.max-attempts")
+        @param:Comment("config.safe.global-rate-limit.max-attempts")
         val maxAttempts: Int = 10,
         // 窗口期长度（秒）
-        @param:Comment("config.safe.rate-limit.window-seconds")
+        @param:Comment("config.safe.global-rate-limit.window-seconds")
+        val windowSeconds: Int = 10
+    )
+
+    @ConfigSerializable
+    class IpRateLimitConfig(
+        // 窗口期内最多允许的尝试次数
+        @param:Comment("config.safe.ip-rate-limit.max-attempts")
+        val maxAttempts: Int = 10,
+        // 窗口期长度（秒）
+        @param:Comment("config.safe.ip-rate-limit.window-seconds")
+        val windowSeconds: Int = 10
+    )
+
+    @ConfigSerializable
+    class StrictGlobalRateLimitConfig(
+        // 窗口期内最多允许的尝试次数
+        @param:Comment("config.safe.strict-mode.global-rate-limit.max-attempts")
+        val maxAttempts: Int = 10,
+        // 窗口期长度（秒）
+        @param:Comment("config.safe.strict-mode.global-rate-limit.window-seconds")
+        val windowSeconds: Int = 10
+    )
+
+    @ConfigSerializable
+    class StrictIpRateLimitConfig(
+        // 窗口期内最多允许的尝试次数
+        @param:Comment("config.safe.strict-mode.ip-rate-limit.max-attempts")
+        val maxAttempts: Int = 10,
+        // 窗口期长度（秒）
+        @param:Comment("config.safe.strict-mode.ip-rate-limit.window-seconds")
         val windowSeconds: Int = 10
     )
 
@@ -146,12 +181,12 @@ class SafeConfig {
         // 全局限流
         @Comment("config.safe.strict-mode.global-rate-limit")
         @JvmField
-        val globalRateLimit = RateLimitConfig(maxAttempts = 30, windowSeconds = 10)
+        val globalRateLimit = StrictGlobalRateLimitConfig(maxAttempts = 30, windowSeconds = 10)
 
         // 同 IP 限流
         @Comment("config.safe.strict-mode.ip-rate-limit")
         @JvmField
-        val ipRateLimit = RateLimitConfig(maxAttempts = 4, windowSeconds = 10)
+        val ipRateLimit = StrictIpRateLimitConfig(maxAttempts = 4, windowSeconds = 10)
     }
 
     @ConfigSerializable
@@ -171,5 +206,24 @@ class SafeConfig {
         // 触发后的冷却时长（秒）
         @Comment("config.safe.auth-failure.cooldown-seconds")
         val cooldownSeconds = 600
+    }
+
+    @ConfigSerializable
+    class BypassGuardConfig {
+        // 对绕过 OpenPreLogin 的连接启用入口防护
+        @Comment("config.safe.bypass-guard.enabled")
+        val enabled = true
+
+        // 保护 Floodgate 渠道玩家
+        @Comment("config.safe.bypass-guard.protect-floodgate")
+        val protectFloodgate = true
+
+        // 保护在线模式玩家
+        @Comment("config.safe.bypass-guard.protect-online-mode")
+        val protectOnlineMode = true
+
+        // Floodgate 玩家名前缀（用于在缺少 authChannelId 时识别 Floodgate）
+        @Comment("config.safe.bypass-guard.floodgate-name-prefix")
+        val floodgateNamePrefix = "."
     }
 }

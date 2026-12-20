@@ -37,6 +37,7 @@ import icu.h2l.login.auth.floodgate.listener.FloodgateGameProfileListener
 import icu.h2l.login.auth.floodgate.listener.FloodgateLoginProfileReplaceListener
 import icu.h2l.login.auth.floodgate.listener.FloodgateOpenStartAuthListener
 import icu.h2l.login.auth.floodgate.listener.FloodgateProfileLookupListener
+import icu.h2l.login.auth.floodgate.listener.FloodgateSkinListener
 import icu.h2l.login.auth.floodgate.listener.FloodgateVServerAuthListener
 import icu.h2l.login.auth.floodgate.service.FloodgateApiHolder
 import icu.h2l.login.auth.floodgate.service.FloodgateAuthService
@@ -68,6 +69,7 @@ class FloodgateSubModule : HyperSubModule {
             sessionHolder = FloodgateSessionHolder(),
             repository = repository,
             config = config,
+            configProvider = { FloodgateAuthConfigLoader.getConfig() },
         )
         UserMergeHandlerRegistry.register(object : UserMergeHandler {
             override val handlerId: String = "auth-floodgate"
@@ -92,6 +94,18 @@ class FloodgateSubModule : HyperSubModule {
                 userService = HyperZoneUserServiceProvider.get(),
             )
         )
+        // 基岩版皮肤接入：订阅 Floodgate SkinApplyEvent + skin_uploaded 属性兜底，
+        // 将纹理同步到代理档案并送入 profile-skin 管线。
+        runCatching {
+            val skinListener = FloodgateSkinListener(
+                api = api,
+                floodgateApi = org.geysermc.floodgate.api.FloodgateApi.getInstance(),
+            )
+            skinListener.register()
+            api.proxy.eventManager.register(api, skinListener)
+        }.onFailure { throwable ->
+            info { "Floodgate 皮肤监听器注册失败（不影响认证）：${throwable.message}" }
+        }
         info {
             "FloodgateSubModule 已加载；已创建 Floodgate 专属凭证绑定表，并在 OpenStartAuth 与初始档案校验阶段补注册 Floodgate 接管监听器；自动去除 Floodgate API 玩家名前缀=${config.stripUsernamePrefix}；User 解析透传 Floodgate UUID=${config.passFloodgateUuidToProfileResolve}"
         }

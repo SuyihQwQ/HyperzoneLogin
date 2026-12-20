@@ -43,9 +43,9 @@ object MergeMessages {
         return render(source, "detail-log", HyperZoneMessagePlaceholder.text("file_name", fileName))
     }
 
-    fun failed(source: CommandSource, reason: String?): Component {
+    fun failed(source: CommandSource, reason: String): Component {
         return render(source, "failed",
-            HyperZoneMessagePlaceholder.text("reason", reason ?: "未知错误")
+            HyperZoneMessagePlaceholder.text("reason", reason)
         )
     }
 

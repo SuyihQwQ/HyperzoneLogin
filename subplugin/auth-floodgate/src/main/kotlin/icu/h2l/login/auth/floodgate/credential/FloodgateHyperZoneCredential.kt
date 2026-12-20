@@ -21,6 +21,8 @@
 
 package icu.h2l.login.auth.floodgate.credential
 
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.util.IPropertiesHolder
 import icu.h2l.api.util.PropertiesHolder
@@ -34,9 +36,18 @@ class FloodgateHyperZoneCredential(
     private val xuid: Long,
     private val suggestedProfileCreateUuid: UUID?,
     private val knownUserUUID: UUID? = null,
+    private val netease: Boolean = false,
 ) : HyperZoneCredential, IPropertiesHolder by PropertiesHolder() {
     override val channelId: String = CHANNEL_ID
     override val credentialId: String = trustedUuid.toString()
+
+    override val loginMethod: HyperZoneLoginMethod = HyperZoneLoginMethod(
+        kind = if (netease) {
+            HyperZoneLoginMethodKind.FLOODGATE_NETEASE
+        } else {
+            HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL
+        },
+    )
 
     override fun getRegistrationName(): String = trustedName
 
@@ -56,12 +67,36 @@ class FloodgateHyperZoneCredential(
         return null
     }
 
+    /**
+     * 将当前 XUID 显式绑定到指定 User。
+     *
+     * 先只读查询现有绑定：
+     * - 无绑定且目标 User 未被其他 XUID 占用：显式 create；
+     * - 已绑定同一 User：仅在名称变化时显式 update；
+     * - 已绑定其他 User 或目标 User 已绑定其他 XUID：拒绝，不做静默改写。
+     */
     override fun bind(userUUID: UUID): Boolean {
-        val bound = repository.createOrUpdate(trustedName, xuid, userUUID)
-        if (bound) {
+        val existingByXuid = repository.getByXuid(xuid)
+        if (existingByXuid != null) {
+            if (existingByXuid.userUUID != userUUID) {
+                return false
+            }
+            if (existingByXuid.name != trustedName && !repository.updateEntryName(xuid, trustedName)) {
+                return false
+            }
             repository.updateGameUuid(xuid, trustedUuid)
+            return true
         }
-        return bound
+
+        val existingByProfile = repository.getByProfileId(userUUID)
+        if (existingByProfile != null && existingByProfile.xuid != xuid) {
+            return false
+        }
+        if (!repository.create(trustedName, xuid, userUUID)) {
+            return false
+        }
+        repository.updateGameUuid(xuid, trustedUuid)
+        return true
     }
 
     /**
@@ -91,6 +126,7 @@ class FloodgateHyperZoneCredential(
             xuid = xuid,
             suggestedProfileCreateUuid = suggestedProfileCreateUuid,
             knownUserUUID = knownUserUUID,
+            netease = netease,
         )
     }
 

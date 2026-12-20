@@ -27,19 +27,13 @@ import com.velocitypowered.api.event.player.configuration.PlayerFinishConfigurat
 import com.velocitypowered.api.network.ProtocolVersion
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.util.GameProfile
-import com.velocitypowered.proxy.protocol.packet.LegacyPlayerListItemPacket
-import com.velocitypowered.proxy.protocol.packet.UpsertPlayerInfoPacket
 import icu.h2l.login.profile.skin.event.ProfileSkinPreprocessEvent
 import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 import icu.h2l.api.log.error
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
-import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.login.profile.skin.data.ProfileSkinTextures
-import icu.h2l.login.profile.skin.config.ProfileSkinConfig
-import icu.h2l.login.profile.skin.db.ProfileSkinCacheRepository
-import icu.h2l.login.profile.skin.db.ProfileSkinProfileRepository
 import io.netty.channel.EventLoop
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -48,13 +42,13 @@ import java.util.concurrent.atomic.AtomicReference
 
 // ── MinecraftConnection 反射工具（避免直接 import ConnectedPlayer）─────────────
 
-private val connectionFieldCache = java.util.concurrent.ConcurrentHashMap<Class<*>, java.lang.reflect.Field>()
+internal val connectionFieldCache = java.util.concurrent.ConcurrentHashMap<Class<*>, java.lang.reflect.Field>()
 
 /**
  * 从 [Player] 实例中反射获取内部 `MinecraftConnection` 对象。
  * 结果按类型缓存，避免重复查找。
  */
-private fun Player.minecraftConnection(): Any {
+internal fun Player.minecraftConnection(): Any {
     val field = connectionFieldCache.getOrPut(javaClass) {
         generateSequence<Class<*>>(javaClass) { it.superclass }
             .firstNotNullOfOrNull { cls ->
@@ -64,13 +58,13 @@ private fun Player.minecraftConnection(): Any {
     return field.get(this)
 }
 
-private fun Any.mcIsClosed(): Boolean =
+internal fun Any.mcIsClosed(): Boolean =
     javaClass.getMethod("isClosed").invoke(this) as Boolean
 
-private fun Any.mcEventLoop(): EventLoop =
+internal fun Any.mcEventLoop(): EventLoop =
     javaClass.getMethod("eventLoop").invoke(this) as EventLoop
 
-private fun Any.mcWrite(packet: Any) {
+internal fun Any.mcWrite(packet: Any) {
     javaClass.getMethod("write", Any::class.java).invoke(this, packet)
 }
 
@@ -83,10 +77,7 @@ private class SelfSkinReplayState {
 
 class ProfileSkinSelfReplayService(
     private val playerAccessor: HyperZonePlayerAccessor,
-    private val config: ProfileSkinConfig,
-    private val cacheRepository: ProfileSkinCacheRepository,
-    private val profileRepository: ProfileSkinProfileRepository,
-    private val userService: HyperZoneUserService
+    private val runtimeCache: ProfileSkinRuntimeCache
 ) {
     private val replayStates = ConcurrentHashMap<HyperZonePlayer, SelfSkinReplayState>()
 
@@ -171,11 +162,10 @@ class ProfileSkinSelfReplayService(
         val preferred = preferredTextures?.takeIf(::canReplayTextures)
         if (preferred != null) return preferred
 
-        val userUUID = userService.getAttachedUser(hyperZonePlayer)?.id ?: return null
-        val skinId = profileRepository.findSkinIdByProfileId(userUUID) ?: return null
-        val cached = cacheRepository.findBySkinId(skinId)?.textures?.takeIf(::canReplayTextures) ?: return null
+        // 只读会话内存缓存，避免在事件回调里同步查数据库；预取由 attach 阶段异步完成。
+        val cached = runtimeCache.get(hyperZonePlayer)?.takeIf(::canReplayTextures) ?: return null
         ProfileSkinDebug.log {
-            "[ProfileSkinFlow] self replay fallback to cached profile textures: player=${hyperZonePlayer.logLabel}, profile=$userUUID, skin=$skinId, valueLength=${cached.value.length}, signed=${cached.isSigned}"
+            "[ProfileSkinFlow] self replay fallback to runtime cached textures: player=${hyperZonePlayer.logLabel}, valueLength=${cached.value.length}, signed=${cached.isSigned}"
         }
         return cached
     }
@@ -240,38 +230,14 @@ private object SelfPlayerInfoSkinSender {
         val protocolVersion = player.protocolVersion
         when {
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_19_3) ->
-                connection.mcWrite(createModernAddPlayer(profile))
+                connection.mcWrite(ProfileSkinPlayerInfoPackets.modernUpsert(profile))
 
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_8) ->
-                connection.mcWrite(createLegacyAddPlayer(profile))
+                connection.mcWrite(ProfileSkinPlayerInfoPackets.legacyAdd(profile))
 
             else -> ProfileSkinDebug.log {
                 "[ProfileSkinFlow] self ADD_PLAYER skipped: unsupported protocol for skin properties, player=${player.username}, protocol=$protocolVersion"
             }
         }
-    }
-
-    private fun createModernAddPlayer(profile: GameProfile): UpsertPlayerInfoPacket {
-        val entry = UpsertPlayerInfoPacket.Entry(profile.id)
-        entry.profile = profile
-        entry.latency = 0
-        entry.isListed = true
-        return UpsertPlayerInfoPacket(
-            EnumSet.of(
-                UpsertPlayerInfoPacket.Action.ADD_PLAYER,
-                UpsertPlayerInfoPacket.Action.UPDATE_LATENCY,
-                UpsertPlayerInfoPacket.Action.UPDATE_LISTED,
-            ),
-            listOf(entry),
-        )
-    }
-
-    private fun createLegacyAddPlayer(profile: GameProfile): LegacyPlayerListItemPacket {
-        val item = LegacyPlayerListItemPacket.Item(profile.id)
-            .setName(profile.name)
-            .setProperties(profile.properties)
-            .setGameMode(0)
-            .setLatency(0)
-        return LegacyPlayerListItemPacket(LegacyPlayerListItemPacket.ADD_PLAYER, listOf(item))
     }
 }

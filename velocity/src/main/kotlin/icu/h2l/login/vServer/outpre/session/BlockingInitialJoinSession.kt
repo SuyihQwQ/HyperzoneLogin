@@ -96,7 +96,9 @@ internal class BlockingInitialJoinSession(
             return
         }
         handler.finishRegisteredLogin()
-        release(owner, state.returnTargetServerName)
+        owner.runWhenFloodgateSkinReady(player, hyperPlayer) {
+            release(owner, state.returnTargetServerName)
+        }
     }
 
     override fun onVerified(owner: OutPreVServerAuth) {

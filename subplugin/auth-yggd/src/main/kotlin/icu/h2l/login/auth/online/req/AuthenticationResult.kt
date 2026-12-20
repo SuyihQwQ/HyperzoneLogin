@@ -22,6 +22,7 @@
 package icu.h2l.login.auth.online.req
 
 import com.velocitypowered.api.util.GameProfile
+import icu.h2l.login.auth.online.record.YggdrasilFailureReason
 
 /**
  * 验证结果的封装类
@@ -30,7 +31,7 @@ sealed class AuthenticationResult {
     /**
      * 验证成功
      * @param profile 玩家的游戏档案
-        * @param serverUrl 成功验证的Entry URL
+     * @param serverUrl 成功验证的Entry URL
      */
     data class Success(
         val profile: GameProfile,
@@ -40,17 +41,17 @@ sealed class AuthenticationResult {
 
     /**
      * 验证失败
-     * @param reason 失败原因
+     * @param reason 结构化失败原因（通过 i18n key 渲染，不拼硬编码文本）
      * @param statusCode HTTP状态码（如果有）
      */
     data class Failure(
-        val reason: String,
+        val reason: YggdrasilFailureReason,
         val statusCode: Int? = null
     ) : AuthenticationResult()
 
     /**
      * 验证超时
-        * @param attemptedServers 尝试的Entry列表
+     * @param attemptedServers 尝试的Entry列表
      */
     data class Timeout(
         val attemptedServers: List<String>

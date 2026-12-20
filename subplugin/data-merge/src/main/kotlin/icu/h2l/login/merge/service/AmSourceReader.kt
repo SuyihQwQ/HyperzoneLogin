@@ -96,7 +96,7 @@ class AmSourceReader(
 
         throw IllegalStateException(
             "未找到 AuthMe SQLite 数据库文件，请先将 AuthMe 数据库文件放到 '$absolutePath'，" +
-                "或修改 merge-am.conf 中的 source.sqlite.path / source.sqlite.jdbcUrl，避免 SQLite 自动创建空库。"
+                "或修改 merge-am.toml 中的 source.sqlite.path / source.sqlite.jdbcUrl，避免 SQLite 自动创建空库。"
         )
     }
 

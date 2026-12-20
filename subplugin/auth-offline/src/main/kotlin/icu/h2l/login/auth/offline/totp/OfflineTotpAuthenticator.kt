@@ -28,9 +28,11 @@ import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 
 class OfflineTotpAuthenticator(
-    private val issuer: String,
-    private val pendingExpireMinutes: Int
+    private val issuerProvider: () -> String,
+    private val pendingExpireMinutesProvider: () -> Int,
 ) {
+    constructor(issuer: String, pendingExpireMinutes: Int) : this({ issuer }, { pendingExpireMinutes })
+
     data class PendingSetup(
         val userUUID: UUID,
         val playerName: String,
@@ -46,13 +48,13 @@ class OfflineTotpAuthenticator(
     fun createSetup(userUUID: UUID, playerName: String): PendingSetup {
         cleanupExpiredState()
         val credentials: GoogleAuthenticatorKey = authenticator.createCredentials()
-        val otpAuthUrl = GoogleAuthenticatorQRGenerator.getOtpAuthURL(issuer, playerName, credentials)
+        val otpAuthUrl = GoogleAuthenticatorQRGenerator.getOtpAuthURL(issuerProvider(), playerName, credentials)
         val setup = PendingSetup(
             userUUID = userUUID,
             playerName = playerName,
             secret = credentials.key,
             otpAuthUrl = otpAuthUrl,
-            expireAt = System.currentTimeMillis() + pendingExpireMinutes.coerceAtLeast(1) * 60_000L
+            expireAt = System.currentTimeMillis() + pendingExpireMinutesProvider().coerceAtLeast(1) * 60_000L
         )
         pendingSetups[userUUID] = setup
         return setup

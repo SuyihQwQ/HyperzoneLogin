@@ -52,7 +52,6 @@ kotlin {
 }
 
 val embeddedModuleProjects = listOf(
-    project(":subplugin:backend-hzlimbo"),
     project(":subplugin:auth-floodgate"),
     project(":subplugin:auth-offline"),
     project(":subplugin:auth-yggd"),
@@ -60,6 +59,9 @@ val embeddedModuleProjects = listOf(
     project(":subplugin:safe"),
     project(":subplugin:profile-skin"),
     project(":subplugin:helper-chatsession"),
+    project(":subplugin:compat-raknet"),
+    project(":subplugin:backend-nanolimbo"),
+    project(":subplugin:ipjoin-broadcast"),
 )
 
 val relocateBstatsCompileOnlyJar = tasks.register<ShadowJar>("relocateBstatsCompileOnlyJar") {
@@ -105,6 +107,7 @@ dependencies {
 
     needPackageCompileOnly(libs.configurateExtraKotlin)
     needPackageCompileOnly(libs.configurateHocon)
+    needPackageCompileOnly(libs.tomlj)
 //    for subModule
     needPackageCompileOnly(libs.angusMail)
     needPackageCompileOnly(libs.googleAuth)
@@ -137,6 +140,7 @@ dependencies {
     testImplementation(libs.adventureTextMinimessage)
     testImplementation(libs.configurateExtraKotlin)
     testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
     testImplementation(libs.exposedCore)
     testImplementation(libs.exposedJdbc)
     testImplementation(libs.hikari)

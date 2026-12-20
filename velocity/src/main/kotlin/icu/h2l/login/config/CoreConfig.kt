@@ -50,6 +50,10 @@ data class CoreConfig(
     @Comment("config.core.vserver")
     val vServer: VServerConfig = VServerConfig(),
     @JvmField
+    // 绑定码
+    @Comment("config.core.binding-code")
+    val bindingCode: BindingCodeConfig = BindingCodeConfig(),
+    @JvmField
     // 消息
     @Comment("config.core.messages")
     val messages: MessagesConfig = MessagesConfig()

@@ -1,0 +1,4 @@
+# CompatRaknetConfig
+"config.compat-raknet.enabled" = "Enable Raknetify2 compatibility handling; false leaves the client login pipeline order untouched"
+"config.compat-raknet.defer-login-handler" = "Defer HZL login-handler insertion until channelActive so Raknetify2's listener runs first"
+"config.compat-raknet.debug" = "Enable debug logs for the Raknetify2 client pipeline compatibility handler"

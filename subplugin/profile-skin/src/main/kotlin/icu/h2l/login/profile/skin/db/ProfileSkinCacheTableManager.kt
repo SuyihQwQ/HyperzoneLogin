@@ -26,6 +26,8 @@ import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.event.db.TableSchemaAction
 import icu.h2l.api.event.db.TableSchemaEvent
 import icu.h2l.api.log.warn
+import icu.h2l.login.profile.skin.api.db.ProfileSkinCacheTable
+import icu.h2l.login.profile.skin.api.db.ProfileSkinUserTable
 import org.jetbrains.exposed.sql.SchemaUtils
 
 class ProfileSkinCacheTableManager(

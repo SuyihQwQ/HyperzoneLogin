@@ -31,13 +31,17 @@ class ProfileSkinConfig {
     @Comment("config.skin.prefer-upstream-signed")
     var preferUpstreamSignedTextures: Boolean = true
 
-    // 不修复的入口ID
+    // 不修复的入口ID（mojang 官方与 floodgate 基岩版皮肤由上游签名）
     @Comment("config.skin.trusted-entries")
-    var trustedSignedTextureEntries: Set<String> = setOf("mojang")
+    var trustedSignedTextureEntries: Set<String> = setOf("mojang", "floodgate")
 
     // 修复非官方签名
     @Comment("config.skin.restore-unsigned")
     var restoreUnsignedTextures: Boolean = true
+
+    // 未被引用的来源缓存保留天数；<= 0 表示不按时间淘汰
+    @Comment("config.skin.cache-retention-days")
+    var cacheRetentionDays: Int = 30
 
     // MineSkin 修复配置
     @Comment("config.skin.mineskin")
@@ -90,17 +94,21 @@ class MineSkinConfig {
     @Comment("config.skin.mineskin.method")
     var method: String = "URL"
 
+    // MineSkin API 版本：V2（现行 /v2/generate）或 LEGACY_V1（旧 /generate/* 兼容接口）
+    @Comment("config.skin.mineskin.api-version")
+    var apiVersion: String = "V2"
+
     // 出错时改模式重试
     @Comment("config.skin.mineskin.retry-upload")
     var retryUploadOnUrlReadFailure: Boolean = true
 
     // URL 模式接口地址
     @Comment("config.skin.mineskin.url-endpoint")
-    var urlEndpoint: String = "https://api.mineskin.org/generate/url"
+    var urlEndpoint: String = "https://api.mineskin.org/v2/generate"
 
     // 上传模式接口地址
     @Comment("config.skin.mineskin.upload-endpoint")
-    var uploadEndpoint: String = "https://api.mineskin.org/generate/upload"
+    var uploadEndpoint: String = "https://api.mineskin.org/v2/generate"
 
     // 请求超时时间（毫秒）
     @Comment("config.skin.mineskin.timeout")
@@ -118,6 +126,27 @@ enum class MineSkinMethod {
     companion object {
         fun from(raw: String?): MineSkinMethod {
             return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: URL
+        }
+    }
+}
+
+/**
+ * MineSkin API 协议版本。
+ *
+ * - [V2]：现行 `POST /v2/generate`，统一 URL / 上传请求，`visibility` 使用字符串（`public`），
+ *   响应纹理位于 `skin.texture.data.{value,signature}`；
+ * - [LEGACY_V1]：旧版 `/generate/url`、`/generate/upload` 兼容接口，`visibility` 使用数字（`0`），
+ *   响应纹理位于 `data.texture.{value,signature}`。
+ *
+ * 仅当显式配置 `api-version = LEGACY_V1` 时才使用旧版请求格式；端点仍由配置决定。
+ */
+enum class MineSkinApiVersion {
+    V2,
+    LEGACY_V1;
+
+    companion object {
+        fun from(raw: String?): MineSkinApiVersion {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: V2
         }
     }
 }

@@ -33,6 +33,8 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.proxy.server.VelocityRegisteredServer
 import icu.h2l.api.event.area.PlayerAreaTransitionReason
 import icu.h2l.api.event.vServer.VServerJoinEvent
+import icu.h2l.api.player.HyperZoneLoginMethodKind
+import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.login.util.debugOutPreTrace
 import icu.h2l.api.player.getChannel
 import icu.h2l.api.vServer.HyperZoneVServerAdapter
@@ -52,6 +54,8 @@ import io.netty.channel.Channel
 import net.kyori.adventure.text.Component
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.jvm.optionals.getOrNull
 
 /**
@@ -65,6 +69,11 @@ class OutPreVServerAuth(
         get() = HyperZoneLoginMain.getInstance().logger
     private val states = ConcurrentHashMap<Channel, OutPreState>()
     private val initialJoinSessions = ConcurrentHashMap<Channel, OutPreInitialJoinSession>()
+
+    private companion object {
+        private const val FLOODGATE_SKIN_WAIT_MILLIS: Long = 2_000L
+        private const val FLOODGATE_SKIN_POLL_MILLIS: Long = 50L
+    }
 
     private fun clearInitialSession(channel: Channel) {
         initialJoinSessions.remove(channel)?.destroy()
@@ -196,6 +205,59 @@ class OutPreVServerAuth(
         session.onLoginActivated(this)
     }
 
+    /**
+     * Floodgate/基岩版皮肤等待：Geyser 在 Java 登录完成后才上传 Bedrock 皮肤，
+     * 若 HZL 立刻把玩家转发到后端，后端/其他 Java 客户端会先看到默认皮肤。
+     *
+     * 对 Floodgate 玩家，在离开等待区/连接目标服前短暂等待代理玩家档案出现 `textures`
+     * （最多 [timeoutMillis]），让转发档案带上皮肤；非 Floodgate 或代理玩家 UUID 与
+     * Floodgate 身份不一致时立即放行，不增加延迟。
+     */
+    internal fun runWhenFloodgateSkinReady(
+        player: ConnectedPlayer,
+        hyperPlayer: HyperZonePlayer,
+        timeoutMillis: Long = FLOODGATE_SKIN_WAIT_MILLIS,
+        action: () -> Unit,
+    ) {
+        if (!shouldWaitForFloodgateSkin(player, hyperPlayer)) {
+            action()
+            return
+        }
+        val started = AtomicBoolean(false)
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        fun poll() {
+            if (!player.isActive) {
+                return
+            }
+            if (hasTextures(player) || System.nanoTime() >= deadlineNanos) {
+                if (started.compareAndSet(false, true)) {
+                    action()
+                }
+                return
+            }
+            player.connection.eventLoop().schedule({ poll() }, FLOODGATE_SKIN_POLL_MILLIS, TimeUnit.MILLISECONDS)
+        }
+        player.connection.eventLoop().schedule({ poll() }, FLOODGATE_SKIN_POLL_MILLIS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun shouldWaitForFloodgateSkin(player: ConnectedPlayer, hyperPlayer: HyperZonePlayer): Boolean {
+        val loginMethod = hyperPlayer.loginMethod
+        val isFloodgate = hyperPlayer.authChannelId == "floodgate" ||
+            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL ||
+            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_NETEASE
+        if (!isFloodgate || hasTextures(player)) {
+            return false
+        }
+        // Floodgate 的 VelocitySkinApplier 按 Floodgate UUID 查找代理玩家；
+        // 若 HZL 已把代理身份替换成不同 UUID（如默认 HZL 身份），等待也不会命中，交给后续事件/属性兜底。
+        val activeUuid = hyperPlayer.activeInGameProfile?.uuid
+        return activeUuid == null || activeUuid == hyperPlayer.loginIdentity.uuid
+    }
+
+    private fun hasTextures(player: ConnectedPlayer): Boolean {
+        return player.gameProfile.properties.any { it.name.equals("textures", ignoreCase = true) }
+    }
+
     internal fun closeInitialSession(player: ConnectedPlayer) {
         // 初始 outpre 会话已完成职责，清理映射并标记 initialFlowPending 结束。
         val session = initialJoinSessions.remove(player.getChannel()) ?: return
@@ -219,21 +281,20 @@ class OutPreVServerAuth(
             player.sendMessage(messages.render(player, MessageKeys.BackendAuth.NO_AUTH_SERVER))
             return
         }
-
-        HyperZoneLoginMain.getInstance().loginManager.dispatch(
-            proxyPlayer = player,
-            hyperZonePlayer = hyperPlayer,
-            metadata = mapOf(
-                "source" to "outpre-rejoin",
-                "mode" to "outpre",
-            )
-        )
         if (hyperPlayer.hasAttachedUser()) {
+            player.sendMessage(messages.render(player, MessageKeys.HzlCommand.REAUTH_ALREADY_VERIFIED))
             return
         }
 
-        logger.warn("OutPre reJoin is not available for direct auth endpoint mode: player={}", player.username)
-        player.sendMessage(messages.render(player, MessageKeys.HzlCommand.AUTH_FLOW_UNAVAILABLE))
+        val state = states[player.getChannel()]
+        if (state == null || !isPlayerInWaitingArea(player)) {
+            logger.warn("OutPre reJoin is not available for player outside the waiting area: player={}", player.username)
+            player.sendMessage(messages.render(player, MessageKeys.HzlCommand.AUTH_FLOW_UNAVAILABLE))
+            return
+        }
+
+        // 仅对仍处于等待区/初始桥接窗口内的会话重新派发认证；不再误用同步 hasAttachedUser 判断。
+        publishAuthStartEvent(player, hyperPlayer, state, "outpre-rejoin")
     }
 
     override fun isPlayerInWaitingArea(player: Player): Boolean {

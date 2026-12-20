@@ -23,15 +23,24 @@ package icu.h2l.login.safe.listener
 
 import com.velocitypowered.api.event.Subscribe
 import icu.h2l.api.event.auth.AuthenticationFailureEvent
+import icu.h2l.login.safe.service.AuthFailureReasonPolicy
 import icu.h2l.login.safe.service.IpCooldownManager
+import icu.h2l.login.safe.service.SafeIpUtil
 
 class AuthFailureGuardListener(
     private val cooldownManager: IpCooldownManager,
-    private val logger: java.util.logging.Logger
+    private val logger: java.util.logging.Logger,
+    private val reasonPolicy: AuthFailureReasonPolicy = AuthFailureReasonPolicy(),
 ) {
     @Subscribe
     fun onAuthenticationFailure(event: AuthenticationFailureEvent) {
-        val playerIp = event.playerIp?.takeUnless { it.isBlank() } ?: return
+        if (!reasonPolicy.shouldCount(event.reason)) {
+            logger.fine {
+                "Safe auth-failure guard 忽略非凭证失败 reason=${event.reason} user=${event.userName}"
+            }
+            return
+        }
+        val playerIp = event.playerIp?.takeUnless { it.isBlank() }?.let(SafeIpUtil::normalize) ?: return
         val cooldown = cooldownManager.recordViolation(playerIp) ?: return
         logger.warning(
             "Safe auth-failure guard 已对 IP $playerIp 启动冷却 ${cooldown.remainingSeconds}s, " +
@@ -39,4 +48,3 @@ class AuthFailureGuardListener(
         )
     }
 }
-

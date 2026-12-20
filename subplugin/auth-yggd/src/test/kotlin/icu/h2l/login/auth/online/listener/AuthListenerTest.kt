@@ -22,14 +22,22 @@
 package icu.h2l.login.auth.online.listener
 
 import com.velocitypowered.api.proxy.Player
+import icu.h2l.api.event.auth.LoginHandleContext
+import icu.h2l.api.event.auth.LoginHandleRequestEvent
 import icu.h2l.api.event.auth.LoginHandleResult
 import icu.h2l.api.event.auth.LoginHandleSession
 import icu.h2l.api.event.connection.OpenStartAuthEvent
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.api.player.getChannel
 import icu.h2l.login.auth.online.iface.YggdrasilAuthFlow
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.netty.channel.Channel
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
 import java.util.*
@@ -67,6 +75,61 @@ class AuthListenerTest {
         assertEquals(1, authFlow.registerCalls.size)
         assertSame(player, authFlow.registerCalls.single().player)
         assertSame(hyperZonePlayer, authFlow.registerCalls.single().hyperZonePlayer)
+    }
+
+    @Test
+    fun `automatic waiting area redispatch skips repeated yggdrasil auth`() {
+        val authFlow = RecordingAuthFlow()
+        val listener = AuthListener(authFlow)
+        val channel = interfaceStub(Channel::class.java)
+        val player = interfaceStub(
+            Player::class.java,
+            mapOf(
+                "getUsername" to "YggPlayer",
+                "isOnlineMode" to true
+            )
+        )
+        val hyperZonePlayer = interfaceStub(
+            HyperZonePlayer::class.java,
+            mapOf("hasAttachedUser" to false)
+        )
+        val session = interfaceStub(
+            LoginHandleSession::class.java,
+            mapOf("originalName" to "YggPlayer", "hasAttachedUser" to false)
+        )
+        val uuid = UUID.fromString("22222222-2222-2222-2222-222222222222")
+
+        mockkStatic("icu.h2l.api.player.VelocityPlayerExtensionsKt")
+        try {
+            every { player.getChannel() } returns channel
+            listener.onOnlineAuth(OpenStartAuthEvent("YggPlayer", uuid, "server-id", "127.0.0.1", channel, true))
+
+            fun dispatch(source: String): LoginHandleResult {
+                val metadata = mapOf("source" to source, "mode" to "outpre")
+                val event = LoginHandleRequestEvent(player, hyperZonePlayer, metadata)
+                listener.onLoginHandleRequest(event)
+                val claim = event.claims().single()
+                return claim.handler.handle(
+                    LoginHandleContext(player, session, metadata, CompletableFuture())
+                ).join()
+            }
+
+            assertEquals(1, authFlow.startCalls.size)
+
+            val first = dispatch("beginInitialJoin")
+            assertTrue(first.success)
+            assertEquals(1, authFlow.startCalls.size)
+
+            val redispatch = dispatch("onAuthServerJoined")
+            assertFalse(redispatch.success)
+            assertEquals(1, authFlow.startCalls.size, "automatic redispatch must not re-run yggdrasil auth")
+
+            val rejoin = dispatch("outpre-rejoin")
+            assertTrue(rejoin.success)
+            assertEquals(2, authFlow.startCalls.size, "explicit retry must run yggdrasil auth again")
+        } finally {
+            unmockkStatic("icu.h2l.api.player.VelocityPlayerExtensionsKt")
+        }
     }
 
     @Test
@@ -136,6 +199,7 @@ class AuthListenerTest {
         val startCalls = mutableListOf<StartCall>()
         val registerCalls = mutableListOf<RegisterCall>()
         val clearCalls = mutableListOf<Player>()
+        private var inFlight = false
 
         override fun startYggdrasilAuth(
             channel: Channel,
@@ -145,7 +209,10 @@ class AuthListenerTest {
             playerIp: String?
         ) {
             startCalls += StartCall(channel, username, uuid, serverId, playerIp)
+            inFlight = true
         }
+
+        override fun isAuthInFlight(channel: Channel): Boolean = inFlight
 
         override fun registerWaitingAreaPlayer(player: Player, waitingAreaPlayer: HyperZonePlayer) {
             registerCalls += RegisterCall(player, waitingAreaPlayer)
@@ -155,6 +222,7 @@ class AuthListenerTest {
             player: Player,
             session: LoginHandleSession
         ): CompletableFuture<LoginHandleResult> {
+            inFlight = false
             return CompletableFuture.completedFuture(LoginHandleResult.success())
         }
 

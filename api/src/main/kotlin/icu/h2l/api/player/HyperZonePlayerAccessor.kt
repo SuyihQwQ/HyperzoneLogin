@@ -55,8 +55,17 @@ interface HyperZonePlayerAccessor {
 
     /**
      * 根据底层连接 channel 获取当前登录期 `HyperZonePlayer`。
+     *
+     * 找不到时必须抛出异常（用于“本应存在”的强契约路径）。
      */
     fun getByChannel(channel: Channel): HyperZonePlayer
+
+    /**
+     * 根据底层连接 channel 获取当前登录期 `HyperZonePlayer`，不存在时返回 null。
+     *
+     * 用于异步回调/断线竞态等允许玩家已离开的场景，避免在协程或事件回调中抛异常。
+     */
+    fun getByChannelOrNull(channel: Channel): HyperZonePlayer? = null
 
 }
 

@@ -54,8 +54,16 @@ class ModulesConfig {
     @Comment("config.modules.helper-chat-session")
     val helperChatSession: Boolean = true
 
-    // 内置 HzLimbo 后端；复用 Velocity 网络栈的轻量 limbo（outpre 本地后端）
+    // 内置 NanoLimbo 后端（支持 1.7～26.4；仅 outpre 模式启用）
     @Suppress("unused")
-    @Comment("config.modules.backend-hzlimbo")
-    val backendHzlimbo: Boolean = true
+    @Comment("config.modules.backend-nanolimbo")
+    val backendNanolimbo: Boolean = true
+
+    // Raknetify2 客户端 pipeline 兼容（仅在安装 raknetify 时生效）
+    @Comment("config.modules.compat-raknet")
+    val compatRaknet: Boolean = true
+
+    // 进服 IP 归属地广播（查询 uapis.cn 并向游戏区玩家广播）
+    @Comment("config.modules.ipjoin-broadcast")
+    val ipjoinBroadcast: Boolean = true
 }

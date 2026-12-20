@@ -21,6 +21,7 @@
 
 package icu.h2l.api.profile
 
+import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.util.IPropertiesHolder
 import java.util.*
 
@@ -60,6 +61,14 @@ interface HyperZoneCredential : IPropertiesHolder {
     }
 
     /**
+     * 该凭证对应的登录方式描述（供进服广播等展示场景使用）。
+     *
+     * 默认返回 null 表示渠道未提供；各认证模块应在创建凭证时覆盖。
+     */
+    val loginMethod: HyperZoneLoginMethod?
+        get() = null
+
+    /**
      * 返回该凭证对应的注册名（即建档时应使用的玩家名称）。
      *
      * 实现类应覆盖此方法以提供注册名，使得核心层可以通过凭证完成建档操作，
@@ -73,12 +82,15 @@ interface HyperZoneCredential : IPropertiesHolder {
     }
 
     /**
-     * 返回一个应用了注册名变更的新凭证实例。
+     * 返回一个应用了注册名变更的新凭证实例（仅修改临时待建档状态，不得改写正式绑定）。
      *
-     * 默认返回 null，表示该渠道不支持 rename。
+     * 默认实现抛出 [UnsupportedOperationException]：不支持等待区 rename 的渠道必须显式拒绝，
+     * 调用方（如 `/rename`）应捕获并向玩家给出明确提示。
      */
-    fun withRegistrationName(newRegistrationName: String): HyperZoneCredential? {
-        return null
+    fun withRegistrationName(newRegistrationName: String): HyperZoneCredential {
+        throw UnsupportedOperationException(
+            "HyperZoneCredential (${javaClass.name}) does not support waiting-area registration name change"
+        )
     }
 
     /**

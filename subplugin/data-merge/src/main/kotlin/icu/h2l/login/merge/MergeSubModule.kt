@@ -42,20 +42,22 @@ class MergeSubModule : HyperSubModule {
         val dataDirectory = api.dataDirectory
         val databaseManager: HyperZoneDatabaseManager = api.databaseManager
         HyperZoneModuleMessageResources.copyBundledLocales(dataDirectory, "data-merge", javaClass.classLoader)
-        val mergeMlConfig = loadMergeMlConfig(dataDirectory)
-        val mergeAmConfig = loadMergeAmConfig(dataDirectory)
-        val mlMigrator = MlDataMigrator(dataDirectory, databaseManager, mergeMlConfig)
-        val amMigrator = AmDataMigrator(dataDirectory, databaseManager, mergeAmConfig)
+        // 首次启动时生成默认配置；实际迁移时重新读取，保证修改配置后无需重启即可生效。
+        loadMergeMlConfig(dataDirectory)
+        loadMergeAmConfig(dataDirectory)
 
         val mergeCommand = MergeCommand(
             runMlMigration = {
-                val report = mlMigrator.migrate()
+                val migrator = MlDataMigrator(dataDirectory, databaseManager, loadMergeMlConfig(dataDirectory))
+                val report = migrator.migrate()
                 "profiles(created=${report.targetUsersCreated}, matched=${report.targetUsersMatched}, failed=${report.targetUserFailures}), " +
                     "entries(created=${report.targetEntriesCreated}, matched=${report.targetEntriesMatched}, conflicts=${report.targetEntryConflicts}, failed=${report.targetEntryFailures}, missingProfile=${report.missingProfileReference}), " +
-                    "floodgate(created=${report.floodgateEntriesCreated}, matched=${report.floodgateEntriesMatched}, conflicts=${report.floodgateEntryConflicts}, failed=${report.floodgateEntryFailures}, invalidUuid=${report.floodgateInvalidUuid})"
+                    "floodgate(created=${report.floodgateEntriesCreated}, matched=${report.floodgateEntriesMatched}, conflicts=${report.floodgateEntryConflicts}, failed=${report.floodgateEntryFailures}, invalidUuid=${report.floodgateInvalidUuid}), " +
+                    "whitelist(exported=${report.whitelistedEntries})"
             },
             runAmMigration = {
-                val report = amMigrator.migrate()
+                val migrator = AmDataMigrator(dataDirectory, databaseManager, loadMergeAmConfig(dataDirectory))
+                val report = migrator.migrate()
                 "profiles(created=${report.targetUsersCreated}, matched=${report.targetUsersMatched}, failed=${report.targetUserFailures}), " +
                     "offlineAuth(created=${report.targetOfflineAuthCreated}, matched=${report.targetOfflineAuthMatched}, updated=${report.targetOfflineAuthUpdated}, conflicts=${report.targetOfflineAuthConflicts}, failed=${report.targetOfflineAuthFailures}, invalidPassword=${report.invalidPasswordFormat})"
             }
@@ -72,11 +74,11 @@ class MergeSubModule : HyperSubModule {
 
         return ConfigLoader.loadConfig(
             dataDirectory = mergeDirectory,
-            fileName = "multilogin.conf",
+            fileName = "multilogin.toml",
             defaultProvider = { MergeMlConfig() },
             postLoadHook = { _, loaded, firstCreation ->
                 if (firstCreation) {
-                    warn { "首次创建 data-merge/multilogin.conf，请按需修改后再执行 /hzl-merge ml" }
+                    warn { "首次创建 data-merge/multilogin.toml，请按需修改后再执行 /hzl-merge ml" }
                 }
                 loaded
             }
@@ -89,11 +91,11 @@ class MergeSubModule : HyperSubModule {
 
         return ConfigLoader.loadConfig(
             dataDirectory = mergeDirectory,
-            fileName = "authme.conf",
+            fileName = "authme.toml",
             defaultProvider = { MergeAmConfig() },
             postLoadHook = { _, loaded, firstCreation ->
                 if (firstCreation) {
-                    warn { "首次创建 data-merge/authme.conf，请按需修改后再执行 /hzl-merge am" }
+                    warn { "首次创建 data-merge/authme.toml，请按需修改后再执行 /hzl-merge am" }
                 }
                 loaded
             }

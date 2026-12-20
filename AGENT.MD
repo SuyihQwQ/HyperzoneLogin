@@ -2,6 +2,8 @@
 
 本文件记录 HyperZoneLogin 登录链路的强制工程规范。
 
+> 项目结构、运行逻辑、数据模型、模块速查与已知偏差见 [memory.md](memory.md)（详细逐模块附录见 [AGENT.DETAIL.md](AGENT.DETAIL.md)）。本文件只放强制规范；两者冲突时以本文件为准。
+
 ## 1. 登录流程必须使用明确语义
 
 HyperZoneLogin 的登录链路属于**严格状态机**，禁止使用会混淆状态边界的模糊命名或混合流程。
@@ -102,7 +104,7 @@ HyperZoneLogin 的登录链路属于**严格状态机**，禁止使用会混淆�
 
 - `getBoundUserUUID()` 只表示当前是否已绑定；
 - 未绑定凭证可通过 `getSuggestedGameUuid()` 提供渠道游戏 UUID，但该 UUID 只能用于附加渠道 InGameProfile，禁止作为新 User 的默认身份 UUID；
-- 如需支持等待区 rename，只能通过 `onRegistrationNameChanged(...)` 修改**临时状态**；
+- 如需支持等待区 rename，只能通过 `withRegistrationName(...)` 返回修改**临时状态**后的新凭证实例；不支持时必须显式抛出 `UnsupportedOperationException`；
 - 不得在 rename 时隐式篡改正式落库绑定。
 
 ## 5.1 `attachUser` 后的游戏区流程边界
@@ -160,7 +162,7 @@ HyperZoneLogin 的登录链路属于**严格状态机**，禁止使用会混淆�
 凡是面向玩家展示的模块消息，必须接入统一 i18n：
 
 - 提供模块级消息 helper（如 `YggdrasilMessages`、`FloodgateMessages`）；
-- 提供 `messages/<namespace>/en_us.conf`、`zh_cn.conf`；
+- 提供 `messages/<namespace>/en_us.toml`、`zh_cn.toml`；
 - 在模块注册阶段复制 bundled locale 到数据目录；
 - 禁止在监听器 / service 中长期保留玩家可见硬编码字符串。
 
@@ -199,7 +201,7 @@ HyperZoneLogin 的登录链路属于**严格状态机**，禁止使用会混淆�
 
 1. 明确接口语义是否符合核心规则；
 2. 玩家可见消息是否全部接入 i18n；
-3. 是否提供中/英/俄三语资源；
+3. 是否提供中/英双语资源（`en_us`/`zh_cn`）；
 4. 是否在失败/等待区状态下提供明确下一步引导；
 5. 是否与现有模块的参数格式、提示风格、资源落盘方式保持一致。
 

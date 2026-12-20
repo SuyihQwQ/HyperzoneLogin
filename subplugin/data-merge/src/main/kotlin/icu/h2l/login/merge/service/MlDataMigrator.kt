@@ -24,8 +24,8 @@ package icu.h2l.login.merge.service
 import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.InGameProfileTable
 import icu.h2l.api.db.table.UserTable
-import icu.h2l.login.auth.floodgate.api.db.FloodgateAuthTable
-import icu.h2l.login.auth.online.api.db.EntryTable
+import icu.h2l.login.merge.api.db.MergeEntryTable
+import icu.h2l.login.merge.api.db.MergeFloodgateAuthTable
 import icu.h2l.login.merge.config.MergeMlConfig
 import org.jetbrains.exposed.sql.*
 import java.nio.file.Files
@@ -53,6 +53,7 @@ class MlDataMigrator(
         var floodgateEntryConflicts: Int = 0,
         var floodgateEntryFailures: Int = 0,
         var floodgateInvalidUuid: Int = 0,
+        var whitelistedEntries: Int = 0,
     )
 
     fun migrate(): Report {
@@ -60,6 +61,7 @@ class MlDataMigrator(
         val mergeDirectory = dataDirectory.resolve("data-merge")
         Files.createDirectories(mergeDirectory)
         val logPath = mergeDirectory.resolve("merge-ml.log")
+        val whitelistExportPath = mergeDirectory.resolve("merge-ml-whitelist.txt")
         val sourceReader = MlSourceReader(dataDirectory, config)
 
         MergeMlLogWriter(logPath).use { logger ->
@@ -78,8 +80,9 @@ class MlDataMigrator(
             val userWriter = MergeUserWriter(userTable, inGameProfileTable)
             val profileUuidToId = mutableMapOf<UUID, UUID>()
             val userUUIDToName = mutableMapOf<UUID, String>()
-            val entryTables = mutableMapOf<String, EntryTable>()
-            val floodgateAuthTable = FloodgateAuthTable(databaseManager.tablePrefix, userTable)
+            val entryTables = mutableMapOf<String, MergeEntryTable>()
+            val floodgateAuthTable = MergeFloodgateAuthTable(databaseManager.tablePrefix, userTable)
+            val whitelistExportLines = mutableListOf<String>()
 
             databaseManager.executeTransaction {
                 SchemaUtils.create(userTable)
@@ -89,7 +92,8 @@ class MlDataMigrator(
                     val profileName = resolveProfileName(sourceProfile)
 
                     try {
-                        val existingUserUUID = userWriter.findProfileId(profileName, sourceProfile.inGameUuid)
+                        val existingUserUUID = userWriter.findProfileIdByUuid(sourceProfile.inGameUuid)
+                            ?: userWriter.findProfileIdByNameLower(profileName)
                         val resolvedUserId = if (existingUserUUID == null) {
                             val createdUserId = userWriter.createProfile(profileName, sourceProfile.inGameUuid)
                             report.targetUsersCreated++
@@ -113,10 +117,18 @@ class MlDataMigrator(
                     }
                 }
 
-                @Suppress("DEPRECATION")
-                SchemaUtils.createMissingTablesAndColumns(floodgateAuthTable, withLogs = false)
+                SchemaUtils.create(floodgateAuthTable)
 
                 for (sourceUser in sourceUsers) {
+                    if (sourceUser.whitelist) {
+                        report.whitelistedEntries++
+                        whitelistExportLines += buildString {
+                            append("service_id=").append(sourceUser.serviceId)
+                            append(",online_name=").append(sourceUser.onlineName ?: "")
+                            append(",online_uuid=").append(sourceUser.onlineUuid)
+                            append(",in_game_profile_uuid=").append(sourceUser.inGameProfileUuid ?: "")
+                        }
+                    }
                     val profileUuid = sourceUser.inGameProfileUuid
                     if (profileUuid == null) {
                         report.missingProfileReference++
@@ -180,7 +192,7 @@ class MlDataMigrator(
                     val entryId = (config.serviceIdMapping[sourceUser.serviceId] ?: "ml_${sourceUser.serviceId}")
                         .lowercase()
                     val entryTable = entryTables.getOrPut(entryId) {
-                        EntryTable(entryId, databaseManager.tablePrefix, userTable).also {
+                        MergeEntryTable(entryId, databaseManager.tablePrefix, userTable).also {
                             SchemaUtils.create(it)
                         }
                     }
@@ -190,8 +202,10 @@ class MlDataMigrator(
                         ?: "unknown-${sourceUser.onlineUuid.toString().take(8)}"
 
                     try {
+                        // 与 auth-yggd 的 Entry 语义对齐：按入口 + 渠道 UUID 命中，不按名称重复建行；
+                        // 已存在记录禁止更新 name / uuid（AGENT.MD §11/§13）。
                         val existing = entryTable.selectAll()
-                            .where { (entryTable.name eq onlineName) and (entryTable.uuid eq sourceUser.onlineUuid) }
+                            .where { entryTable.uuid eq sourceUser.onlineUuid }
                             .limit(1)
                             .firstOrNull()
 
@@ -220,6 +234,16 @@ class MlDataMigrator(
                 }
             }
 
+            if (whitelistExportLines.isNotEmpty()) {
+                Files.write(
+                    whitelistExportPath,
+                    buildList {
+                        add("# MultiLogin whitelist export (not migrated automatically; review manually)")
+                        addAll(whitelistExportLines)
+                    }
+                )
+            }
+
             logger.log("迁移完成，汇总如下")
             logger.log("sourceProfiles=${report.sourceProfiles}")
             logger.log("sourceUserData=${report.sourceUserData}")
@@ -236,6 +260,10 @@ class MlDataMigrator(
             logger.log("floodgateEntryConflicts=${report.floodgateEntryConflicts}")
             logger.log("floodgateEntryFailures=${report.floodgateEntryFailures}")
             logger.log("floodgateInvalidUuid=${report.floodgateInvalidUuid}")
+            logger.log("whitelistedEntries=${report.whitelistedEntries}")
+            if (report.whitelistedEntries > 0) {
+                logger.log("whitelist 未自动迁移（目标端无白名单表），已导出到 ${whitelistExportPath.fileName}")
+            }
         }
 
         return report

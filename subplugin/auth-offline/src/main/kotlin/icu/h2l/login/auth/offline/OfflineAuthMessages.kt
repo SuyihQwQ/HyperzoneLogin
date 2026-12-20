@@ -24,6 +24,8 @@ package icu.h2l.login.auth.offline
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageServiceProvider
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import java.util.UUID
 
 object OfflineAuthMessages {
     private const val NAMESPACE = "auth-offline"
@@ -38,6 +40,12 @@ object OfflineAuthMessages {
         get() = render("common.denied-chat")
     val NOT_IMPLEMENTED: Component
         get() = render("common.not-implemented")
+    val ACCOUNT_CONTEXT_MISSING: Component
+        get() = render("common.account-context-missing")
+    val ACCOUNT_CONTEXT_AMBIGUOUS: Component
+        get() = render("common.account-context-ambiguous")
+    val OFFLINE_PASSWORD_NOT_SET: Component
+        get() = render("common.offline-password-not-set")
 
     val ALREADY_LOGGED_IN: Component
         get() = render("login.already-logged-in")
@@ -72,6 +80,12 @@ object OfflineAuthMessages {
         get() = render("register.bind-pending")
     val REGISTER_BIND_PENDING_ERROR: Component
         get() = render("register.bind-pending-error")
+    val REGISTER_PENDING_CREATE_BLOCKED: Component
+        get() = render("register.pending-create-blocked")
+    val REGISTER_PENDING_MISSING: Component
+        get() = render("register.pending-missing")
+    val REGISTER_PENDING_NAME_TAKEN: Component
+        get() = render("register.pending-name-taken")
 
     val LOGIN_USAGE: Component
         get() = render("login.usage")
@@ -160,6 +174,8 @@ object OfflineAuthMessages {
         get() = render("email.recovery-code-write-failed")
     val RECOVERY_STATE_UPDATE_FAILED: Component
         get() = render("email.recovery-state-update-failed")
+    val EMAIL_RECOVERY_NOT_STARTED: Component
+        get() = render("email.recovery-not-started")
     val OLD_PASSWORD_WRONG: Component
         get() = render("password.old-wrong")
     val PASSWORD_WRONG: Component
@@ -207,6 +223,55 @@ object OfflineAuthMessages {
         get() = render("prompt.totp-remove")
     val TOTP_ADD_PROMPT: Component
         get() = render("prompt.totp-add")
+
+    val FAILURE_LOGIN_BLOCKED: String
+        get() = renderText("failure.login-blocked")
+    val FAILURE_LOGIN_BLOCKED_AFTER_FAILURES: String
+        get() = renderText("failure.login-blocked-after-failures")
+    val FAILURE_PASSWORD_MISMATCH: String
+        get() = renderText("failure.password-mismatch")
+    val FAILURE_TOTP_REQUIRED: String
+        get() = renderText("failure.totp-required")
+    val FAILURE_TOTP_INVALID: String
+        get() = renderText("failure.totp-invalid")
+    val FAILURE_SESSION_BYPASS_TOTP: String
+        get() = renderText("failure.session-bypass-totp")
+    val FAILURE_SESSION_IP_MISMATCH: String
+        get() = renderText("failure.session-ip-mismatch")
+    val FAILURE_SESSION_EXPIRED: String
+        get() = renderText("failure.session-expired")
+
+    val BINDING_PENDING_MISSING: String
+        get() = renderText("binding.pending-missing")
+    val BINDING_PENDING_MISSING_CREDENTIAL: String
+        get() = renderText("binding.pending-missing-credential")
+    val MERGE_MIGRATE_FAILED: String
+        get() = renderText("merge.migrate-failed")
+    val SMTP_HOST_MISSING: String
+        get() = renderText("email.smtp-host-missing")
+    val SMTP_FROM_MISSING: String
+        get() = renderText("email.smtp-from-missing")
+    val SMTP_USERNAME_MISSING: String
+        get() = renderText("email.smtp-username-missing")
+
+    fun errorWithReason(reason: String): Component {
+        return render("common.error-with-reason",
+            HyperZoneMessagePlaceholder.text("reason", reason)
+        )
+    }
+
+    fun bindingAlreadyBoundOtherUser(name: String, userUUID: UUID): String {
+        return renderText("binding.already-bound-other-user",
+            HyperZoneMessagePlaceholder.text("name", name),
+            HyperZoneMessagePlaceholder.text("user_uuid", userUUID)
+        )
+    }
+
+    fun bindingTargetHasOtherOffline(name: String): String {
+        return renderText("binding.target-user-has-other-offline",
+            HyperZoneMessagePlaceholder.text("name", name)
+        )
+    }
 
     fun loginBlocked(seconds: Long): Component {
         return render("login.blocked",
@@ -300,17 +365,28 @@ object OfflineAuthMessages {
         return HyperZoneMessageServiceProvider.get().render("$NAMESPACE.$key", *placeholders)
     }
 
+    private fun renderText(key: String, vararg placeholders: HyperZoneMessagePlaceholder): String {
+        return PlainTextComponentSerializer.plainText().serialize(render(key, *placeholders))
+    }
+
     private fun formatDuration(seconds: Long): String {
         if (seconds <= 60) {
-            return "${seconds}秒"
+            return renderText("duration.seconds",
+                HyperZoneMessagePlaceholder.text("seconds", seconds)
+            )
         }
 
         val minutes = seconds / 60
         val remainSeconds = seconds % 60
         return if (remainSeconds == 0L) {
-            "${minutes}分"
+            renderText("duration.minutes",
+                HyperZoneMessagePlaceholder.text("minutes", minutes)
+            )
         } else {
-            "${minutes}分${remainSeconds}秒"
+            renderText("duration.minutes-seconds",
+                HyperZoneMessagePlaceholder.text("minutes", minutes),
+                HyperZoneMessagePlaceholder.text("seconds", remainSeconds)
+            )
         }
     }
 }

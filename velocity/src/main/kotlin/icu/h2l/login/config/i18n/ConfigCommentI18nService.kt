@@ -22,9 +22,9 @@
 package icu.h2l.login.config.i18n
 
 import icu.h2l.api.util.ConfigCommentTranslator
+import icu.h2l.api.util.ConfigLoader
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
 import org.spongepowered.configurate.ConfigurationNode
-import org.spongepowered.configurate.hocon.HoconConfigurationLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -35,9 +35,9 @@ import java.util.stream.Collectors
 /**
  * 配置文件注释 i18n 服务。
  *
- * 从配置目录中加载配置注释翻译表；
- * 主插件：config-comments/{locale}.conf
- * 子模块：config-comments/{namespace}/{locale}.conf
+ * 从配置目录中加载配置注释翻译表（TOML）；
+ * 主插件：config-comments/{locale}.toml
+ * 子模块：config-comments/{namespace}/{locale}.toml
  *
  * 根据服务端 JVM 区域自动选择语言，在配置首次生成时将翻译键替换为本地化文本。
  *
@@ -115,9 +115,9 @@ class ConfigCommentI18nService(
         val moduleDirectories = listModuleDirectories()
         BUNDLED_LOCALES.forEach { locale ->
             val resourceFiles = buildList {
-                add(configCommentsDirectory.resolve("$locale.conf"))
+                add(configCommentsDirectory.resolve("$locale.toml"))
                 moduleDirectories.forEach { directory ->
-                    add(directory.resolve("$locale.conf"))
+                    add(directory.resolve("$locale.toml"))
                 }
             }
             resourceFiles.forEach { path ->
@@ -134,12 +134,14 @@ class ConfigCommentI18nService(
         runCatching {
             Files.createDirectories(configCommentsDirectory)
             BUNDLED_LOCALES.forEach { locale ->
-                val target = configCommentsDirectory.resolve("$locale.conf")
+                val target = configCommentsDirectory.resolve("$locale.toml")
+                // 优先迁移用户自定义的旧版注释翻译文件。
+                ConfigLoader.migrateLegacyConfIfNeeded(target)
                 if (Files.exists(target)) {
                     return@forEach
                 }
 
-                val resourcePath = "$RESOURCE_DIR/$locale.conf"
+                val resourcePath = "$RESOURCE_DIR/$locale.toml"
                 val resource = javaClass.classLoader.getResourceAsStream(resourcePath)
                 if (resource == null) {
                     logger.warn("[ConfigCommentI18n] 未找到内置翻译资源：{}", resourcePath)
@@ -173,15 +175,14 @@ class ConfigCommentI18nService(
     }
 
     private fun loadResource(path: Path): ConfigurationNode? {
+        // 支持旧版 config-comments/**/*.conf 自动迁移为 TOML。
+        ConfigLoader.migrateLegacyConfIfNeeded(path)
         if (Files.notExists(path) || !Files.isRegularFile(path)) {
             return null
         }
 
         return runCatching {
-            HoconConfigurationLoader.builder()
-                .path(path)
-                .build()
-                .load()
+            ConfigLoader.readNode(path, copyDefaults = false)
         }.onFailure { e ->
             logger.warn("[ConfigCommentI18n] 加载翻译资源失败：{} — {}", path, e.message)
         }.getOrNull()

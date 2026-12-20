@@ -86,11 +86,11 @@ class ConfigMismatchTest {
 
     @Test
     fun `warns when keys are missing`() {
-        Files.writeString(tempDir.resolve("probe.conf"), "a=\"custom-a\"\n", StandardCharsets.UTF_8)
+        Files.writeString(tempDir.resolve("probe.toml"), "a = \"custom-a\"\n", StandardCharsets.UTF_8)
 
         ConfigLoader.loadConfig<ProbeConfig>(
             dataDirectory = tempDir,
-            fileName = "probe.conf",
+            fileName = "probe.toml",
             defaultProvider = { ProbeConfig() },
         )
 
@@ -100,14 +100,14 @@ class ConfigMismatchTest {
     @Test
     fun `warns when extra keys are present`() {
         Files.writeString(
-            tempDir.resolve("probe.conf"),
-            "a=\"custom-a\"\nb=true\nobsolete=\"remove-me\"\n",
+            tempDir.resolve("probe.toml"),
+            "a = \"custom-a\"\nb = true\nobsolete = \"remove-me\"\n",
             StandardCharsets.UTF_8,
         )
 
         ConfigLoader.loadConfig<ProbeConfig>(
             dataDirectory = tempDir,
-            fileName = "probe.conf",
+            fileName = "probe.toml",
             defaultProvider = { ProbeConfig() },
         )
 
@@ -117,14 +117,14 @@ class ConfigMismatchTest {
     @Test
     fun `does not warn when schema matches`() {
         Files.writeString(
-            tempDir.resolve("probe.conf"),
-            "a=\"custom-a\"\nb=true\nnested {\n  x=5\n  y=\"custom-y\"\n}\n",
+            tempDir.resolve("probe.toml"),
+            "a = \"custom-a\"\nb = true\n\n[nested]\nx = 5\ny = \"custom-y\"\n",
             StandardCharsets.UTF_8,
         )
 
         ConfigLoader.loadConfig<ProbeConfig>(
             dataDirectory = tempDir,
-            fileName = "probe.conf",
+            fileName = "probe.toml",
             defaultProvider = { ProbeConfig() },
         )
 
@@ -135,14 +135,14 @@ class ConfigMismatchTest {
     fun `warns for missing nested keys`() {
         // 缺少顶层 b，且嵌套里缺少 y、多出 obsolete
         Files.writeString(
-            tempDir.resolve("probe.conf"),
-            "a=\"custom-a\"\nnested {\n  x=5\n  obsolete=1\n}\n",
+            tempDir.resolve("probe.toml"),
+            "a = \"custom-a\"\n\n[nested]\nx = 5\nobsolete = 1\n",
             StandardCharsets.UTF_8,
         )
 
         ConfigLoader.loadConfig<ProbeConfig>(
             dataDirectory = tempDir,
-            fileName = "probe.conf",
+            fileName = "probe.toml",
             defaultProvider = { ProbeConfig() },
         )
 

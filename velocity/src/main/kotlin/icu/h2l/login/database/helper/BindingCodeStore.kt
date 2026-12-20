@@ -38,6 +38,11 @@ interface BindingCodeStore {
 
     fun findProfileId(code: String): UUID?
 
+    /**
+     * 查询绑定码的创建时间戳（毫秒）；不存在时返回 null。
+     */
+    fun findCreatedAt(code: String): Long?
+
     fun consume(code: String): Boolean
 
     /**

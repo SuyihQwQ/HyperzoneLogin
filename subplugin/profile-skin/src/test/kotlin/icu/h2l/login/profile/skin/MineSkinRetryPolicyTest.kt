@@ -21,7 +21,7 @@
 
 package icu.h2l.login.profile.skin
 
-import icu.h2l.login.profile.skin.service.shouldRetryUploadAfterUrlReadFailure
+import icu.h2l.login.profile.skin.net.shouldRetryUploadAfterUrlReadFailure
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test

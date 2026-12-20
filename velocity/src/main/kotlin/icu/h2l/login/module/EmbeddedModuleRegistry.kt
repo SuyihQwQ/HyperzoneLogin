@@ -82,12 +82,26 @@ object EmbeddedModuleRegistry {
         implementationClassName = "icu.h2l.login.chatsession.HelperChatSessionSubModule",
     )
 
-    @Suppress("unused")
-    val backendHzlimbo = EmbeddedModuleSpec(
-        configKey = "backendHzlimbo",
-        displayName = "Backend HzLimbo",
-        externalPluginId = "hzl-backend-hzlimbo",
-        implementationClassName = "icu.h2l.login.backend.hzlimbo.HzLimboSubModule",
+    val compatRaknet = EmbeddedModuleSpec(
+        configKey = "compatRaknet",
+        displayName = "Compat RakNet",
+        externalPluginId = "hzl-compat-raknet",
+        implementationClassName = "icu.h2l.login.compat.raknet.CompatRaknetSubModule",
+        requiredPluginIds = listOf("raknetify"),
+    )
+
+    val backendNanolimbo = EmbeddedModuleSpec(
+        configKey = "backendNanolimbo",
+        displayName = "Backend NanoLimbo",
+        externalPluginId = "hzl-backend-nanolimbo",
+        implementationClassName = "icu.h2l.login.backend.nanolimbo.NanoLimboSubModule",
+    )
+
+    val ipjoinBroadcast = EmbeddedModuleSpec(
+        configKey = "ipjoinBroadcast",
+        displayName = "IP Join Broadcast",
+        externalPluginId = "hzl-ipjoin-broadcast",
+        implementationClassName = "icu.h2l.login.ipjoin.IpJoinBroadcastSubModule",
     )
 
     fun instantiate(spec: EmbeddedModuleSpec, classLoader: ClassLoader): HyperSubModule? {

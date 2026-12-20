@@ -196,7 +196,7 @@ class ChatSessionPacketIdTableTest {
     @TempDir
     lateinit var tempDir: Path
 
-    private val configFileName = "helper-chatsession.conf"
+    private val configFileName = "helper-chatsession.toml"
 
     @Test
     fun `seeds the config file on first load using builtin entries`() {
@@ -228,7 +228,7 @@ class ChatSessionPacketIdTableTest {
     @Test
     fun `honours a hand-edited entry from disk`() {
         // 手工写入一份只覆盖 1.19.3 的配置，验证「配置文件优先于内置默认」。
-        // 键名必须是 configurate 实际使用的 kebab-case（与生成的 core.conf 一致）。
+        // 键名必须是 configurate 实际使用的 kebab-case（与生成的 core.toml 一致）。
         Files.writeString(
             tempDir.resolve(configFileName),
             """
@@ -309,6 +309,53 @@ class ChatSessionPacketIdTableTest {
         ChatSessionPacketIdTable.load(tempDir)
 
         assertTrue(ChatSessionPacketIdTable.isDebugEnabled())
+    }
+
+    @Test
+    fun `reload through registered config access refreshes runtime snapshot`() {
+        val access = ChatSessionPacketIdTable.load(tempDir)
+        assertEquals(0x20, ChatSessionPacketIdTable.resolve(ProtocolVersion.MINECRAFT_1_19_3))
+
+        Files.writeString(
+            tempDir.resolve(configFileName),
+            """
+            kill-chat-session=false
+            packet-ids=[
+                { from-protocol=761, packet-id=33 }
+            ]
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+
+        // 模拟 /hzl reload：核心调用 HZLConfigRegistry.reloadAll() → access.reload()
+        access.reload()
+
+        assertFalse(ChatSessionPacketIdTable.isKillEnabled())
+        assertEquals(33, ChatSessionPacketIdTable.resolve(ProtocolVersion.MINECRAFT_1_19_3))
+    }
+
+    @Test
+    fun `config regenerate preserves learned entries and refreshes runtime snapshot`() {
+        val access = ChatSessionPacketIdTable.load(tempDir)
+        assertTrue(ChatSessionPacketIdTable.observeUnresolvedId(futureVersion, 0x0B))
+        ChatSessionPacketIdTable.flushNow()
+
+        access.regenerate()
+
+        assertEquals(0x0B, ChatSessionPacketIdTable.resolve(futureVersion), "regenerate 不应丢掉已学习条目")
+        ChatSessionPacketIdTable.resetForTest()
+        ChatSessionPacketIdTable.load(tempDir)
+        assertEquals(0x0B, ChatSessionPacketIdTable.resolve(futureVersion), "重新加载后学习条目仍应存在")
+    }
+
+    @Test
+    fun `repeated loads replace the previous config access`() {
+        val first = ChatSessionPacketIdTable.load(tempDir)
+        val second = ChatSessionPacketIdTable.load(tempDir)
+
+        assertTrue(first !== second)
+        second.reload()
+        assertEquals(0x20, ChatSessionPacketIdTable.resolve(ProtocolVersion.MINECRAFT_1_19_3))
     }
 
     private fun writeVarIntCompat(out: io.netty.buffer.ByteBuf, value: Int) {

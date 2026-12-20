@@ -24,6 +24,7 @@ package icu.h2l.login.auth.offline.listener
 import com.velocitypowered.api.event.Subscribe
 import icu.h2l.api.event.auth.LoginHandleRequestEvent
 import icu.h2l.api.event.auth.LoginHandleResult
+import icu.h2l.api.profile.HyperZoneCredentialFlowProvider
 import icu.h2l.login.auth.offline.service.OfflineAuthService
 import java.util.concurrent.CompletableFuture
 
@@ -41,25 +42,54 @@ class OfflineSessionAuthListener(
         }
 
         event.claim("auth-offline:auto-session") { context ->
-            val result = authService.tryAutoLoginPrepare(context.proxyPlayer)
-            if (result == null) {
-                return@claim CompletableFuture.completedFuture(
-                    LoginHandleResult.failed("offline session unavailable")
-                )
-            }
-            result.message?.let(context.session::sendMessage)
-            if (result.passed) {
-                CompletableFuture.completedFuture(
-                    LoginHandleResult.success(
-                        credential = result.credential,
-                        userUUIDHint = result.credential?.getBoundUserUUID(),
+            val hyperPlayer = event.hyperZonePlayer
+            val sessionResult = authService.tryAutoLoginPrepare(context.proxyPlayer)
+            if (sessionResult != null) {
+                sessionResult.message?.let(context.session::sendMessage)
+                if (sessionResult.passed) {
+                    val credential = sessionResult.credential
+                    if (credential == null) {
+                        return@claim CompletableFuture.completedFuture(LoginHandleResult.success())
+                    }
+                    if (hyperPlayer.getSubmittedCredentials().isEmpty()) {
+                        return@claim CompletableFuture.completedFuture(
+                            LoginHandleResult.success(
+                                credential = credential,
+                                userUUIDHint = credential.getBoundUserUUID(),
+                            )
+                        )
+                    }
+                    // 会话里已有凭证（例如上次 attach 失败残留）时不能再次 submit，改为重试 overVerify。
+                    val verified = runCatching {
+                        HyperZoneCredentialFlowProvider.get().overVerify(hyperPlayer)
+                    }
+                    if (verified.isSuccess && hyperPlayer.hasAttachedUser()) {
+                        return@claim CompletableFuture.completedFuture(LoginHandleResult.success())
+                    }
+                    return@claim CompletableFuture.completedFuture(
+                        LoginHandleResult.failed("offline session credential could not be attached")
                     )
-                )
-            } else {
-                CompletableFuture.completedFuture(
+                }
+                return@claim CompletableFuture.completedFuture(
                     LoginHandleResult.failed("offline session rejected")
                 )
             }
+
+            val pendingResult = authService.completePendingRegistration(context.proxyPlayer)
+            if (pendingResult.handled) {
+                pendingResult.message?.let(context.session::sendMessage)
+                return@claim CompletableFuture.completedFuture(
+                    if (pendingResult.passed) {
+                        LoginHandleResult.success()
+                    } else {
+                        LoginHandleResult.failed("offline pending registration completion failed")
+                    }
+                )
+            }
+
+            CompletableFuture.completedFuture(
+                LoginHandleResult.failed("offline session unavailable")
+            )
         }
     }
 }

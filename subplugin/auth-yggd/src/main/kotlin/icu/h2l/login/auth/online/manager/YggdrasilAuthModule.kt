@@ -41,10 +41,12 @@ import icu.h2l.login.auth.online.record.PreparedYggdrasilAuth
 import icu.h2l.login.auth.online.record.WaitingAreaContext
 import icu.h2l.login.auth.online.record.YggdrasilAuthRequestContext
 import icu.h2l.login.auth.online.record.YggdrasilAuthResult
+import icu.h2l.login.auth.online.record.YggdrasilFailureReason
 import icu.h2l.login.auth.online.service.YggdrasilCredentialService
 import icu.h2l.login.auth.online.service.YggdrasilProfileAuthenticatedDispatcher
 import icu.h2l.login.auth.online.service.YggdrasilRemoteAuthService
 import io.netty.channel.Channel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +106,13 @@ class YggdrasilAuthModule(
             return
         }
 
-        val hyperZonePlayer = playerAccessor.getByChannel(channel)
+        val hyperZonePlayer = playerAccessor.getByChannelOrNull(channel)
+        if (hyperZonePlayer == null) {
+            YggdrasilDebug.log {
+                "[YggdrasilFlow] 玩家已离线，跳过启动验证: user=$username channel=${channel.id().asShortText()}"
+            }
+            return
+        }
         hyperZonePlayer.sendMessage(YggdrasilMessages.authInProgress(hyperZonePlayer))
 
         val authContext = YggdrasilAuthRequestContext(
@@ -131,23 +139,78 @@ class YggdrasilAuthModule(
             coroutineScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     YggdrasilDebug.log { "[YggdrasilFlow] 验证任务开始执行: user=$username" }
-                    val result = remoteAuthService.authenticate(authContext) { firstBatchResult ->
-                        notifyFirstBatchFailure(channel, firstBatchResult)
+                    val result = try {
+                        remoteAuthService.authenticate(authContext)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (throwable: Throwable) {
+                        YggdrasilDebug.log {
+                            "[YggdrasilFlow] 验证任务异常: user=$username, reason=${throwable.message}"
+                        }
+                        YggdrasilAuthResult.Failed(
+                            YggdrasilFailureReason.AuthTaskFailed(throwable.message)
+                        )
                     }
                     val preparedAuth = prepareAuthResult(channel, username, result)
+                    if (preparedAuth == null) {
+                        YggdrasilDebug.log {
+                            "[YggdrasilFlow] 玩家已离线，丢弃验证结果: user=$username channel=${channel.id().asShortText()}"
+                        }
+                        preparedAuthResults.remove(channel)
+                        return@launch
+                    }
                     preparedAuthResults[channel] = preparedAuth
                     YggdrasilDebug.log {
                         "[YggdrasilFlow] 验证任务完成并缓存结果: user=$username, result=${preparedAuth.result.javaClass.simpleName}"
                     }
                     waitingAreaPlayers[channel]?.let { waitingAreaContext ->
-                        finalizePreparedAuth(
-                            player = waitingAreaContext.player,
-                            session = waitingAreaContext.session,
-                            preparedAuth = preparedAuth
-                        )
+                        runCatching {
+                            finalizePreparedAuth(
+                                player = waitingAreaContext.player,
+                                session = waitingAreaContext.session,
+                                preparedAuth = preparedAuth
+                            )
+                        }.onFailure { throwable ->
+                            YggdrasilDebug.log {
+                                "[YggdrasilFlow] 派发验证结果失败（玩家可能已离线）: user=$username, reason=${throwable.message}"
+                            }
+                            if (playerAccessor.getByChannelOrNull(channel) == null) {
+                                preparedAuthResults.remove(channel)
+                            }
+                        }
                     } ?: run {
                         YggdrasilDebug.log {
                             "[YggdrasilFlow] 尚未注册等待区玩家上下文，等待后续 WaitingAreaJoin: user=$username"
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    // 断线清理会取消进行中的任务；取消不是认证失败，不能缓存失败结果或继续派发。
+                    YggdrasilDebug.log { "[YggdrasilFlow] 验证任务已取消: user=$username" }
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    // 兜底：任何未预期异常都必须把失败结果交给等待中的 claim，避免玩家一直卡在等待区直到 dispatch 超时。
+                    YggdrasilDebug.log {
+                        "[YggdrasilFlow] 验证任务未预期异常: user=$username, reason=${throwable.message}"
+                    }
+                    if (playerAccessor.getByChannelOrNull(channel) == null) {
+                        preparedAuthResults.remove(channel)
+                        return@launch
+                    }
+                    val failedResult = YggdrasilAuthResult.Failed(
+                        YggdrasilFailureReason.AuthTaskFailed(throwable.message)
+                    )
+                    preparedAuthResults[channel] = PreparedYggdrasilAuth(result = failedResult)
+                    waitingAreaPlayers[channel]?.let { waitingAreaContext ->
+                        runCatching {
+                            finalizePreparedAuth(
+                                player = waitingAreaContext.player,
+                                session = waitingAreaContext.session,
+                                preparedAuth = preparedAuthResults[channel]!!
+                            )
+                        }.onFailure { finalizeThrowable ->
+                            YggdrasilDebug.log {
+                                "[YggdrasilFlow] 派发失败结果异常: user=$username, reason=${finalizeThrowable.message}"
+                            }
                         }
                     }
                 } finally {
@@ -165,6 +228,10 @@ class YggdrasilAuthModule(
     }
 
     fun getAuthResult(channel: Channel): YggdrasilAuthResult? = preparedAuthResults[channel]?.result
+
+    override fun hasPreparedAuthResult(channel: Channel): Boolean = preparedAuthResults.containsKey(channel)
+
+    override fun isAuthInFlight(channel: Channel): Boolean = inFlightAuthJobs[channel]?.isActive == true
 
     override fun registerWaitingAreaPlayer(player: Player, waitingAreaPlayer: HyperZonePlayer) {
         val channel = player.getChannel()
@@ -220,19 +287,34 @@ class YggdrasilAuthModule(
         channel: Channel,
         username: String,
         result: YggdrasilAuthResult
-    ): PreparedYggdrasilAuth {
-        val hyperZonePlayer = playerAccessor.getByChannel(channel)
+    ): PreparedYggdrasilAuth? {
+        val hyperZonePlayer = playerAccessor.getByChannelOrNull(channel)
+        if (hyperZonePlayer == null) {
+            YggdrasilDebug.log {
+                "[YggdrasilFlow] prepareAuthResult 时玩家已离线，跳过结果处理: user=$username channel=${channel.id().asShortText()}"
+            }
+            return null
+        }
         if (result is YggdrasilAuthResult.Success) {
-            val preparation = credentialService.prepareCredentialForSuccessfulAuth(hyperZonePlayer, result)
-            if (preparation.failureReason != null) {
-                val failedResult = YggdrasilAuthResult.Failed(preparation.failureReason)
-                publishAuthFailure(channel, username, failedResult)
-                hyperZonePlayer.sendMessage(YggdrasilMessages.profileResolveFailed(hyperZonePlayer, preparation.failureReason))
-                info { "玩家 $username Yggdrasil 验证成功，但 User 解析失败：${preparation.failureReason}" }
+            val registrationNameOverride = hyperZonePlayer.registrationName
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val preparation = credentialService.prepareCredentialForSuccessfulAuth(
+                handler = hyperZonePlayer,
+                result = result,
+                registrationNameOverride = registrationNameOverride,
+            )
+            val preparationFailure = preparation.failureReason
+            if (preparationFailure != null) {
+                val failedResult = YggdrasilAuthResult.Failed(preparationFailure)
+                publishAuthFailure(channel, username, preparationFailure)
+                hyperZonePlayer.sendMessage(YggdrasilMessages.profileResolveFailed(hyperZonePlayer, preparationFailure))
+                info { "玩家 $username Yggdrasil 验证成功，但 User 解析失败：${preparationFailure.debugSummary()}" }
                 return PreparedYggdrasilAuth(
                     result = failedResult,
                     credentialToSubmit = preparation.credentialToSubmit,
-                    shouldOverVerify = false
+                    shouldOverVerify = false,
+                    preparation = preparation,
                 )
             }
 
@@ -242,32 +324,22 @@ class YggdrasilAuthModule(
             return PreparedYggdrasilAuth(
                 result = result,
                 credentialToSubmit = preparation.credentialToSubmit,
-                shouldOverVerify = true
+                shouldOverVerify = true,
+                preparation = preparation,
             )
         }
 
-        val failureReason = when (result) {
+        val failureReason: YggdrasilFailureReason = when (result) {
             is YggdrasilAuthResult.Failed -> result.reason
-            is YggdrasilAuthResult.Timeout -> "Timeout"
-            is YggdrasilAuthResult.NoEntriesConfigured -> "No entries configured"
+            is YggdrasilAuthResult.Timeout -> YggdrasilFailureReason.Timeout
+            is YggdrasilAuthResult.NoEntriesConfigured -> YggdrasilFailureReason.NoEntries
             is YggdrasilAuthResult.Success -> return PreparedYggdrasilAuth(result)
         }
-        publishAuthFailure(channel, username, result)
+        publishAuthFailure(channel, username, failureReason)
         hyperZonePlayer.sendMessage(YggdrasilMessages.authFailed(hyperZonePlayer, failureReason))
         info { "玩家 $username Yggdrasil 验证失败" }
-        YggdrasilDebug.log { "玩家 $username Yggdrasil 验证失败原因: $failureReason" }
+        YggdrasilDebug.log { "玩家 $username Yggdrasil 验证失败原因: ${failureReason.debugSummary()}" }
         return PreparedYggdrasilAuth(result = result)
-    }
-
-    private fun notifyFirstBatchFailure(channel: Channel, result: YggdrasilAuthResult) {
-        val handler = playerAccessor.getByChannel(channel)
-        val message = when (result) {
-            is YggdrasilAuthResult.Failed -> YggdrasilMessages.firstBatchFailed(handler, result.reason, result.statusCode)
-            is YggdrasilAuthResult.Timeout -> YggdrasilMessages.firstBatchTimeout(handler)
-            is YggdrasilAuthResult.NoEntriesConfigured -> return
-            is YggdrasilAuthResult.Success -> return
-        }
-        handler.sendMessage(message)
     }
 
     private fun clearTransientStateAfterDispatch(player: Player) {
@@ -311,6 +383,14 @@ class YggdrasilAuthModule(
         preparedAuth: PreparedYggdrasilAuth
     ) {
         val channel = player.getChannel()
+        // 认证结果可能早于等待区 claim 注册完成；此时保留缓存结果，等 claim 到来时再派发，
+        // 避免提前清理状态导致 claim 永远等不到结果。
+        if (!session.hasAttachedUser() && waitingAreaClaimFutures[channel].isNullOrEmpty()) {
+            YggdrasilDebug.log {
+                "[YggdrasilFlow] 尚无等待中的 claim，保留验证结果等待后续派发: user=${player.username}"
+            }
+            return
+        }
         try {
             if (session.hasAttachedUser()) {
                 completeWaitingAreaClaims(channel, LoginHandleResult.success())
@@ -318,29 +398,52 @@ class YggdrasilAuthModule(
             }
 
             if (!preparedAuth.shouldOverVerify) {
-                val message = when (val result = preparedAuth.result) {
+                val failureReason = when (val result = preparedAuth.result) {
                     is YggdrasilAuthResult.Failed -> result.reason
-                    is YggdrasilAuthResult.Timeout -> "Yggdrasil authentication timeout"
-                    is YggdrasilAuthResult.NoEntriesConfigured -> "No Yggdrasil providers configured"
-                    is YggdrasilAuthResult.Success -> "Yggdrasil verification not ready"
+                    is YggdrasilAuthResult.Timeout -> YggdrasilFailureReason.Timeout
+                    is YggdrasilAuthResult.NoEntriesConfigured -> YggdrasilFailureReason.NoEntries
+                    is YggdrasilAuthResult.Success -> YggdrasilFailureReason.VerificationNotReady
                 }
                 completeWaitingAreaClaims(
                     channel,
-                    LoginHandleResult.failed(message)
+                    LoginHandleResult.failed(failureReason.debugSummary())
                 )
                 return
             }
-            val preparedCredential = preparedAuth.credentialToSubmit
-            val userUUIDHint = preparedCredential?.getBoundUserUUID()
+
+            val hyperPlayer = playerAccessor.getByChannelOrNull(channel)
+            if (hyperPlayer == null) {
+                YggdrasilDebug.log {
+                    "[YggdrasilFlow] 派发验证结果时玩家已离线，终止等待区 claim: user=${player.username}"
+                }
+                completeWaitingAreaClaims(channel, LoginHandleResult.failed("player disconnected"))
+                return
+            }
+            val success = preparedAuth.result as? YggdrasilAuthResult.Success
+            val preparation = preparedAuth.preparation
+            val credential = if (success != null && preparation != null) {
+                // 提交点显式写库：只有真正要把凭证交给核心时才创建 User / 写入 Entry 绑定。
+                val commit = credentialService.commitPreparedAuth(hyperPlayer, success, preparation)
+                val commitFailure = commit.failureReason
+                if (commitFailure != null) {
+                    hyperPlayer.sendMessage(YggdrasilMessages.verifyCompleteFailed(hyperPlayer, commitFailure))
+                    publishAuthFailure(channel, player.username, commitFailure)
+                    completeWaitingAreaClaims(channel, LoginHandleResult.failed(commitFailure.debugSummary()))
+                    return
+                }
+                commit.credentialToSubmit ?: preparedAuth.credentialToSubmit
+            } else {
+                preparedAuth.credentialToSubmit
+            }
+            val userUUIDHint = credential?.getBoundUserUUID()
             completeWaitingAreaClaims(
                 channel,
                 LoginHandleResult.success(
-                    credential = preparedCredential,
+                    credential = credential,
                     userUUIDHint = userUUIDHint,
                 )
             )
 
-            val success = preparedAuth.result as? YggdrasilAuthResult.Success
             if (success != null) {
                 YggdrasilDebug.log {
                     "玩家 ${player.username} 凭证准备完成，等待 LoginManager 完成 attach，Entry: ${success.entryId}"
@@ -353,7 +456,11 @@ class YggdrasilAuthModule(
                 LoginHandleResult.failed(message)
             )
         } finally {
-            clearTransientStateAfterDispatch(player)
+            runCatching { clearTransientStateAfterDispatch(player) }.onFailure { throwable ->
+                YggdrasilDebug.log {
+                    "[YggdrasilFlow] 清理等待区临时状态失败（玩家可能已离线）: user=${player.username}, reason=${throwable.message}"
+                }
+            }
         }
     }
 
@@ -365,30 +472,23 @@ class YggdrasilAuthModule(
         }
     }
 
-    private fun publishAuthFailure(channel: Channel, username: String, result: YggdrasilAuthResult) {
-        val reason = when (result) {
-            is YggdrasilAuthResult.Failed -> AuthenticationFailureEvent.Reason.REMOTE_REJECTED
-            is YggdrasilAuthResult.Timeout -> AuthenticationFailureEvent.Reason.TIMEOUT
-            is YggdrasilAuthResult.NoEntriesConfigured -> AuthenticationFailureEvent.Reason.NO_PROVIDERS
-            is YggdrasilAuthResult.Success -> return
-        }
-        val reasonMessage = when (result) {
-            is YggdrasilAuthResult.Failed -> result.reason
-            is YggdrasilAuthResult.Timeout -> "Yggdrasil authentication timeout"
-            is YggdrasilAuthResult.NoEntriesConfigured -> "No Yggdrasil providers configured"
-            is YggdrasilAuthResult.Success -> return
-        }
-        val throwableSummary = (result as? YggdrasilAuthResult.Failed)?.statusCode?.let { "HTTP $it" }
+    private fun publishAuthFailure(
+        channel: Channel,
+        username: String,
+        failureReason: YggdrasilFailureReason,
+    ) {
+        val reasonMessage = runCatching { YggdrasilMessages.reasonText(failureReason) }
+            .getOrElse { failureReason.debugSummary() }
 
         proxy.eventManager.fire(
             AuthenticationFailureEvent(
                 userName = username,
                 playerIp = getPlayerRemoteAddress(channel),
                 authType = AuthenticationFailureEvent.AuthType.YGGDRASIL,
-                reason = reason,
+                reason = failureReason.eventReason,
                 reasonMessage = reasonMessage,
                 providerId = null,
-                throwableSummary = throwableSummary
+                throwableSummary = failureReason.diagnosticDetail
             )
         )
     }

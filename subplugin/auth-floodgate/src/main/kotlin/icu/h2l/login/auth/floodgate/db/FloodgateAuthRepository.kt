@@ -60,7 +60,13 @@ open class FloodgateAuthRepository(
         return getByXuid(xuid)?.userUUID
     }
 
-    open fun createOrUpdate(name: String, xuid: Long, userUUID: UUID): Boolean {
+    /**
+     * 插入一条新的 Floodgate 绑定记录（只插入，不更新）。
+     *
+     * 若该 XUID 或该 User 已存在绑定（无论是否同一方），一律视为冲突并返回 false；
+     * 已存在绑定的名称更新必须由调用方显式调用 [updateEntryName]。
+     */
+    open fun create(name: String, xuid: Long, userUUID: UUID): Boolean {
         val displayName = name.trim()
         return try {
             databaseManager.executeTransaction {
@@ -73,28 +79,20 @@ open class FloodgateAuthRepository(
                     .map(::toEntry)
                     .firstOrNull()
 
-                if (byXuid != null && byXuid.userUUID != userUUID) {
-                    warn { "Floodgate 绑定冲突：XUID $xuid 已绑定到其他 User: ${byXuid.userUUID}" }
+                if (byXuid != null) {
+                    warn { "创建 Floodgate 绑定失败：XUID $xuid 已绑定到 User ${byXuid.userUUID}" }
                     return@executeTransaction false
                 }
-                if (byProfileId != null && byProfileId.xuid != xuid) {
-                    warn { "Floodgate 绑定冲突：User $userUUID 已绑定到其他 Floodgate XUID: ${byProfileId.xuid}" }
+                if (byProfileId != null) {
+                    warn { "创建 Floodgate 绑定失败：User $userUUID 已绑定到 Floodgate XUID ${byProfileId.xuid}" }
                     return@executeTransaction false
                 }
 
-                if (byXuid == null && byProfileId == null) {
-                    table.insert {
-                        it[this.name] = displayName
-                        it[this.xuid] = xuid
-                        it[this.userUUID] = userUUID
-                        it[this.gameUuid] = UUID(0L, xuid)
-                    }
-                    return@executeTransaction true
-                }
-
-                table.update({ table.xuid eq xuid }) {
+                table.insert {
                     it[this.name] = displayName
+                    it[this.xuid] = xuid
                     it[this.userUUID] = userUUID
+                    it[this.gameUuid] = UUID(0L, xuid)
                 }
                 true
             }

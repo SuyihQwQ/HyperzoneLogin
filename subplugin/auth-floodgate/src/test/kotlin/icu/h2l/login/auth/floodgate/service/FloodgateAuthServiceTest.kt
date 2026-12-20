@@ -21,9 +21,13 @@
 
 package icu.h2l.login.auth.floodgate.service
 
+import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.db.InGameProfile
 import icu.h2l.api.db.User
+import icu.h2l.api.message.HyperZoneMessageService
+import icu.h2l.api.message.HyperZoneMessageServiceProvider
+import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.HyperZoneUserService
@@ -47,6 +51,8 @@ class FloodgateAuthServiceTest {
     private lateinit var repository: FloodgateAuthRepository
     private lateinit var service: FloodgateAuthService
     private lateinit var channel: Channel
+    private lateinit var player: Player
+    private lateinit var createdLoginPlayer: HyperZonePlayer
 
     @BeforeEach
     fun setUp() {
@@ -57,10 +63,16 @@ class FloodgateAuthServiceTest {
         sessionHolder = FloodgateSessionHolder()
         repository = FakeFloodgateAuthRepository()
         channel = mockk()
+        player = mockk(relaxed = true)
+        createdLoginPlayer = mockk(relaxed = true)
+        every { createdLoginPlayer.logLabel } returns "BedrockUser"
+        HyperZoneMessageServiceProvider.bind(mockk<HyperZoneMessageService>(relaxed = true))
 
         every { api.hyperZonePlayers } returns playerAccessor
         every { userService.getUserByGameUuid(any()) } returns null
         every { userService.findInGameProfileByUuid(any()) } returns null
+        every { playerAccessor.getByChannel(channel) } throws IllegalStateException("not created yet")
+        every { playerAccessor.create(channel, any(), any(), any()) } returns createdLoginPlayer
 
         service = FloodgateAuthService(
             api = api,
@@ -98,7 +110,7 @@ class FloodgateAuthServiceTest {
         assertEquals("BedrockUser", remembered!!.userName)
         assertEquals(userUuid, remembered.userUUID)
         assertEquals(xuid, remembered.xuid)
-        verify(exactly = 0) { playerAccessor.create(any(), any(), any(), any()) }
+        verify(exactly = 1) { playerAccessor.create(channel, "BedrockUser", userUuid, true) }
     }
 
     @Test
@@ -124,7 +136,7 @@ class FloodgateAuthServiceTest {
         val remembered = disabledSessionHolder.get(channel)
         assertNotNull(remembered)
         assertEquals(".BedrockUser", remembered!!.userName)
-        verify(exactly = 0) { playerAccessor.create(any(), any(), any(), any()) }
+        verify(exactly = 1) { playerAccessor.create(channel, ".BedrockUser", userUuid, true) }
     }
 
     @Test
@@ -145,7 +157,7 @@ class FloodgateAuthServiceTest {
 
         val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
 
-        val result = service.complete(channel, "BedrockUser")
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
@@ -177,7 +189,7 @@ class FloodgateAuthServiceTest {
         every { userService.validateInGameProfileCandidate(linkedUserUUID, any()) } returns null
 
         val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
-        val result = service.complete(channel, "BedrockUser")
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
@@ -204,7 +216,7 @@ class FloodgateAuthServiceTest {
         )
 
         val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
-        val result = service.complete(channel, "BedrockUser")
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
@@ -243,7 +255,7 @@ class FloodgateAuthServiceTest {
 
         val acceptResult = disabledService.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
 
-        val result = disabledService.complete(channel, "BedrockUser")
+        val result = disabledService.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
@@ -267,11 +279,11 @@ class FloodgateAuthServiceTest {
         val userUUID = UUID.fromString("88888888-8888-8888-8888-888888888888")
         floodgateApiHolder.configuredPlayerPrefix = "."
         floodgateApiHolder.trustedUuids += userUuid
-        repository.createOrUpdate("oldname", xuid, userUUID)
+        repository.create("oldname", xuid, userUUID)
 
         val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
 
-        val result = service.complete(channel, "BedrockUser")
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
@@ -283,36 +295,131 @@ class FloodgateAuthServiceTest {
     }
 
     @Test
-    fun `complete merges stale xuid user into user owning linked java uuid`() {
+    fun `complete blocks login instead of silently merging conflicting xuid binding`() {
         val javaUuid = UUID.fromString("102c37d6-c5e4-42ea-8408-cdfcfa397090")
         val xuid = 1234567890123456L
         val sourceUserUUID = UUID.fromString("b058452d-99d7-47ce-a6cb-9bebe6769414")
         val targetUserUUID = UUID.fromString("d0a8b119-1c3b-484b-9e0e-f416ac614a95")
         floodgateApiHolder.configuredPlayerPrefix = "."
         floodgateApiHolder.trustedUuids += javaUuid
-        repository.createOrUpdate("oldname", xuid, sourceUserUUID)
+        repository.create("oldname", xuid, sourceUserUUID)
         every { userService.findInGameProfileByUuid(javaUuid) } returns InGameProfile(
             id = UUID.randomUUID(),
             userUUID = targetUserUUID,
             name = "ksqeib",
             uuid = javaUuid,
         )
-        every { userService.getUser(targetUserUUID) } returns User(targetUserUUID)
-        every { userService.mergeUsers(sourceUserUUID, targetUserUUID) } answers {
-            repository.migrateUserBindings(sourceUserUUID, targetUserUUID)
-            User(targetUserUUID)
-        }
 
         val acceptResult = service.acceptInitialProfile(channel, ".ksqeib", javaUuid, xuid)
-        val result = service.complete(channel, "ksqeib")
+        val result = service.complete(channel, player, "ksqeib")
+
+        assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
+        assertTrue(result.handled)
+        assertFalse(result.passed)
+        assertNotNull(result.userMessage)
+        assertEquals(sourceUserUUID, repository.findProfileIdByXuid(xuid))
+        verify(exactly = 0) { userService.mergeUsers(any(), any()) }
+        verify(exactly = 0) { userService.createUser(any<HyperZoneCredential>()) }
+    }
+
+    @Test
+    fun `acceptInitialProfile fails when login player cannot be initialized`() {
+        val userUuid = UUID.fromString("12121212-1212-4121-8121-121212121212")
+        val xuid = 1212121212121212L
+        floodgateApiHolder.configuredPlayerPrefix = "."
+        floodgateApiHolder.trustedUuids += userUuid
+        every { playerAccessor.create(channel, any(), any(), any()) } throws IllegalStateException("boom")
+
+        val result = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
+
+        assertTrue(result is FloodgateAuthService.VerifyResult.Failed)
+        assertNull(sessionHolder.get(channel))
+    }
+
+    @Test
+    fun `complete reports handled failure when existing binding conflicts with auto bind`() {
+        val userUuid = UUID.fromString("13131313-1313-4131-8131-131313131313")
+        val xuid = 1313131313131313L
+        val sourceUserUUID = UUID.fromString("14141414-1414-4141-8141-141414141414")
+        val targetUserUUID = UUID.fromString("15151515-1515-4151-8151-151515151515")
+        floodgateApiHolder.configuredPlayerPrefix = "."
+        floodgateApiHolder.trustedUuids += userUuid
+        repository.create("oldname", xuid, sourceUserUUID)
+        every { userService.findInGameProfileByUuid(userUuid) } returns InGameProfile(
+            id = UUID.randomUUID(),
+            userUUID = targetUserUUID,
+            name = "BedrockUser",
+            uuid = userUuid,
+        )
+
+        service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
+        val result = service.complete(channel, player, "BedrockUser")
+
+        assertTrue(result.handled)
+        assertFalse(result.passed)
+        assertFalse(result.disconnectOnFailure)
+        assertNotNull(result.userMessage)
+        verify(exactly = 0) { userService.mergeUsers(any(), any()) }
+    }
+
+    @Test
+    fun `complete submits unbound credential when profile creation is blocked`() {
+        val userUuid = UUID.fromString("16161616-1616-4161-8161-161616161616")
+        val xuid = 1616161616161616L
+        floodgateApiHolder.configuredPlayerPrefix = "."
+        floodgateApiHolder.trustedUuids += userUuid
+        every { userService.canCreateUser(any()) } returns false
+
+        val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
         assertTrue(result.handled)
         assertTrue(result.passed)
-        assertEquals(targetUserUUID, result.userUUIDHint)
-        assertEquals(targetUserUUID, repository.findProfileIdByXuid(xuid))
-        verify(exactly = 1) { userService.mergeUsers(sourceUserUUID, targetUserUUID) }
+        assertNull(result.userUUIDHint)
+        val credential = requireNotNull(result.credential)
+        assertEquals(null, credential.getBoundUserUUID())
+        assertEquals("BedrockUser", credential.getRegistrationName())
+        assertNull(repository.findProfileIdByXuid(xuid))
+        assertNotNull(sessionHolder.get(channel), "pending-bind should keep the floodgate session for retries")
         verify(exactly = 0) { userService.createUser(any<HyperZoneCredential>()) }
+
+        // 等待区自动重派发再次调用 complete() 时仍应得到待绑定凭证，而不是失败。
+        val retried = service.complete(channel, player, "BedrockUser")
+        assertTrue(retried.passed)
+        val retriedCredential = requireNotNull(retried.credential)
+        assertEquals(null, retriedCredential.getBoundUserUUID())
+    }
+
+    @Test
+    fun `complete uses renamed registration name from waiting-area session`() {
+        val userUuid = UUID.fromString("17171717-1717-4171-8171-171717171717")
+        val xuid = 1717171717171717L
+        val userUUID = UUID.fromString("18181818-1818-4181-8181-181818181818")
+        val resolvedUser = User(userUUID)
+        floodgateApiHolder.configuredPlayerPrefix = "."
+        floodgateApiHolder.trustedUuids += userUuid
+        every { createdLoginPlayer.registrationName } returns "NewName"
+        every { userService.canCreateUser(match<HyperZoneCredential> {
+            it.getRegistrationName() == "NewName"
+        }) } returns true
+        every { userService.createUser(match<HyperZoneCredential> {
+            it.getRegistrationName() == "NewName"
+        }) } returns resolvedUser
+
+        val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
+        val result = service.complete(channel, player, "BedrockUser")
+
+        assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
+        assertTrue(result.handled)
+        assertTrue(result.passed)
+        assertEquals(userUUID, result.userUUIDHint)
+        assertEquals("NewName", result.credential?.getRegistrationName())
+        assertEquals(userUUID, repository.findProfileIdByXuid(xuid))
+        assertEquals("NewName", repository.getByXuid(xuid)?.name)
+        verify(exactly = 1) { userService.createUser(match<HyperZoneCredential> {
+            it.getRegistrationName() == "NewName"
+        }) }
     }
 
     @Test
@@ -326,7 +433,7 @@ class FloodgateAuthServiceTest {
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, result)
         assertEquals("BedrockUser", sessionHolder.get(channel)?.userName)
-        verify(exactly = 0) { playerAccessor.create(any(), any(), any(), any()) }
+        verify(exactly = 1) { playerAccessor.create(channel, "BedrockUser", userUuid, true) }
     }
 
     @Test
@@ -340,12 +447,12 @@ class FloodgateAuthServiceTest {
 
         assertSame(FloodgateAuthService.VerifyResult.Accepted, result)
         assertEquals(".BedrockUser", sessionHolder.get(channel)?.userName)
-        verify(exactly = 0) { playerAccessor.create(any(), any(), any(), any()) }
+        verify(exactly = 1) { playerAccessor.create(channel, ".BedrockUser", userUuid, true) }
     }
 
     @Test
     fun `complete returns unhandled when neither floodgate session nor credential exists`() {
-        val result = service.complete(channel, "BedrockUser")
+        val result = service.complete(channel, player, "BedrockUser")
 
         assertFalse(result.handled)
         assertFalse(result.passed)
@@ -381,19 +488,12 @@ class FloodgateAuthServiceTest {
             return entriesByXuid[xuid]?.userUUID
         }
 
-        override fun createOrUpdate(name: String, xuid: Long, userUUID: UUID): Boolean {
+        override fun create(name: String, xuid: Long, userUUID: UUID): Boolean {
             val displayName = name.trim()
-            val existingByXuid = entriesByXuid[xuid]
-            val existingByProfileId = getByProfileId(userUUID)
-            if (existingByXuid != null && existingByXuid.userUUID != userUUID) {
+            if (entriesByXuid.containsKey(xuid) || getByProfileId(userUUID) != null) {
                 return false
             }
-            if (existingByProfileId != null && existingByProfileId.xuid != xuid) {
-                return false
-            }
-
-            val id = existingByXuid?.id ?: existingByProfileId?.id ?: nextId++
-            entriesByXuid[xuid] = FloodgateAuthEntry(id, displayName, xuid, userUUID)
+            entriesByXuid[xuid] = FloodgateAuthEntry(nextId++, displayName, xuid, userUUID)
             return true
         }
 

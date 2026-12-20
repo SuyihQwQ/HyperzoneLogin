@@ -31,11 +31,13 @@ import icu.h2l.api.event.auth.LoginHandleContext
 import icu.h2l.api.event.auth.LoginHandleRequestEvent
 import icu.h2l.api.event.auth.LoginHandleResult
 import icu.h2l.api.event.auth.LoginHandleSession
+import icu.h2l.api.event.vServer.VServerAuthStartEvent
 import icu.h2l.api.log.warn
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.getChannel
 import icu.h2l.api.profile.HyperZoneCredentialFlow
+import icu.h2l.api.profile.CredentialChannelRegistryProvider
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.InGameProfileConflictException
@@ -49,14 +51,16 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-
 class LoginManager(
     private val server: ProxyServer,
     private val userService: HyperZoneUserService,
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    private val claimExecutor: Executor = defaultClaimExecutor(),
 ) : HyperZoneCredentialFlow {
     private val credentialsByChannel = ConcurrentHashMap<Channel, HyperZoneCredential>()
     private val readyTransitionOwners = ConcurrentHashMap<UUID, VelocityHyperZonePlayer>()
@@ -75,6 +79,7 @@ class LoginManager(
         if (existing.channelId != oldChannelId) {
             throw IllegalStateException("玩家 ${player.logLabel} 当前凭证渠道与期望不一致: expected=$oldChannelId actual=${existing.channelId}")
         }
+        requireRegisteredCredentialChannel(credential)
         credentialsByChannel[channel] = credential
         (player as? VelocityHyperZonePlayer)?.bindSubmittedCredential(credential)
     }
@@ -98,12 +103,46 @@ class LoginManager(
     }
 
     override fun overVerify(player: HyperZonePlayer) {
+        if (HyperZoneLoginMain.getCoreConfig().debug.slowTest.enabled) {
+            player.sendMessage(
+                HyperZoneLoginMain.getInstance().messageService.render(
+                    player,
+                    MessageKeys.Over.BLOCKED_BY_SLOW_TEST,
+                )
+            )
+            return
+        }
+        overVerifyInternal(player, userUUIDHint = null)
+    }
+
+    /**
+     * 慢测试模式下由等待区 `/over` 命令显式触发的最终验证入口。
+     *
+     * 该入口绕过慢测试对外部 `overVerify` 调用的屏蔽，只允许核心 `/over` 使用。
+     */
+    fun overVerifyBySlowTestCommand(player: HyperZonePlayer) {
+        overVerifyInternal(player, userUUIDHint = null)
+    }
+
+    private fun overVerifyInternal(player: HyperZonePlayer, userUUIDHint: UUID?) {
         if (userService.getAttachedUser(player) != null) {
             onUserAttached(player)
             return
         }
 
-        val resolvedUser = userService.resolveAuthenticatedUser(player)
+        var resolvedUser = userService.resolveAuthenticatedUser(player)
+        if (resolvedUser == null && userUUIDHint != null) {
+            if (!userService.canResolveUser(userUUIDHint)) {
+                throw IllegalStateException(
+                    "登录 claim 提供了 userUUIDHint=$userUUIDHint，但该 User 不存在且凭证未绑定任何 User"
+                )
+            }
+            resolvedUser = userService.resolveUser(userUUIDHint)
+        } else if (resolvedUser != null && userUUIDHint != null && resolvedUser.id != userUUIDHint) {
+            throw IllegalStateException(
+                "登录 claim 提供的 userUUIDHint=$userUUIDHint 与凭证解析出的 User ${resolvedUser.id} 不一致"
+            )
+        }
         if (resolvedUser == null) {
             player.sendMessage(HyperZoneLoginMain.getInstance().messageService.render(player, MessageKeys.Player.VERIFIED_UNBOUND))
             return
@@ -146,7 +185,11 @@ class LoginManager(
     private fun attachInGameProfileIfNeeded(player: HyperZonePlayer, userUUID: UUID) {
         val channel = resolveChannelOrNull(player) ?: return
         val credential = credentialsByChannel[channel] ?: return
-        val name = credential.getRegistrationName()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val name = player.registrationName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: credential.getRegistrationName()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return
         val uuid = credential.getSuggestedGameUuid() ?: userService.defaultGameUuid(name)
 
         val existing = userService.findInGameProfileByUuid(uuid)
@@ -172,6 +215,10 @@ class LoginManager(
         runCatching {
             tryLeaveWaiting(velocityPlayer)
         }.onFailure { throwable ->
+            HyperZoneLoginMain.getInstance().logger.warn(
+                "登录 attach 后等待区放行流程失败: player=${velocityPlayer.logLabel}, reason=${throwable.message}",
+                throwable,
+            )
             debugOutPreTrace {
                 "loginManager.onUserAttached transition failed player=${velocityPlayer.logLabel} reason=${throwable.message}"
             }
@@ -181,13 +228,25 @@ class LoginManager(
     override fun resetVerify(player: HyperZonePlayer) {
         clearCredentials(player)
         if (player is VelocityHyperZonePlayer) {
+            // 回到未验证状态：同时解除已 attach 的 User 会话缓存，避免“凭证已清空但仍视为已 attach”。
+            HyperZoneLoginMain.getInstance().userService.clear(player)
             resetTransientLoginState(player)
         }
+    }
+
+    /**
+     * 玩家断开连接时清理与该会话绑定的所有临时登录状态，避免集合随连接增长而泄漏。
+     */
+    fun onPlayerDisconnected(player: HyperZonePlayer) {
+        val velocityPlayer = player as? VelocityHyperZonePlayer ?: return
+        resetTransientLoginState(velocityPlayer)
+        readyTransitionOwners.entries.removeIf { it.value === velocityPlayer }
     }
 
     private fun resetTransientLoginState(player: VelocityHyperZonePlayer) {
         notifiedReadyPlayers.remove(player)
         lastReadyConflictPlayerIds.remove(player)
+        readyTransitionOwners.entries.removeIf { it.value === player }
     }
 
     private fun tryLeaveWaiting(hyperPlayer: VelocityHyperZonePlayer) {
@@ -240,8 +299,14 @@ class LoginManager(
                 return
             }
 
-            PlayerAreaLifecycleListener.markWaitingAreaLeavePending(player, PlayerAreaTransitionReason.VERIFIED)
-            main.serverAdapter?.onVerified(player)
+            try {
+                PlayerAreaLifecycleListener.markWaitingAreaLeavePending(player, PlayerAreaTransitionReason.VERIFIED)
+                main.serverAdapter?.onVerified(player)
+            } catch (throwable: Throwable) {
+                // 放行流程失败时撤销“已通知”标记，允许后续重试（例如 /hzl re 或再次 attach 触发）。
+                notifiedReadyPlayers.remove(hyperPlayer)
+                throw throwable
+            }
         } finally {
             readyTransitionOwners.remove(attachedUserId, hyperPlayer)
         }
@@ -307,8 +372,31 @@ class LoginManager(
         }
 
         val output = CompletableFuture<Result>()
-        val requestEvent = LoginHandleRequestEvent(proxyPlayer, hyperZonePlayer, metadata)
+        val startEvent = VServerAuthStartEvent(proxyPlayer, hyperZonePlayer)
+        val startFuture = runCatching { server.eventManager.fire(startEvent) }.getOrNull()
+        if (startFuture == null) {
+            fireLoginHandleRequest(output, proxyPlayer, hyperZonePlayer, metadata)
+        } else {
+            startFuture.whenComplete { _, startThrowable ->
+                if (startThrowable != null) {
+                    HyperZoneLoginMain.getInstance().logger.warn(
+                        "VServerAuthStartEvent 监听器执行失败: player=${hyperZonePlayer.logLabel}, reason=${startThrowable.message}",
+                        startThrowable,
+                    )
+                }
+                fireLoginHandleRequest(output, proxyPlayer, hyperZonePlayer, metadata)
+            }
+        }
+        return output
+    }
 
+    private fun fireLoginHandleRequest(
+        output: CompletableFuture<Result>,
+        proxyPlayer: Player,
+        hyperZonePlayer: VelocityHyperZonePlayer,
+        metadata: Map<String, String>,
+    ) {
+        val requestEvent = LoginHandleRequestEvent(proxyPlayer, hyperZonePlayer, metadata)
         server.eventManager.fire(requestEvent).whenComplete { _, eventThrowable ->
             if (eventThrowable != null) {
                 output.complete(
@@ -328,8 +416,6 @@ class LoginManager(
 
             runClaims(output, proxyPlayer, hyperZonePlayer, metadata, claims)
         }
-
-        return output
     }
 
     private fun runClaims(
@@ -390,7 +476,7 @@ class LoginManager(
 
         startedClaims.forEach { (claim, claimFuture) ->
             claimFuture.whenComplete { result, throwable ->
-                playerChannel.eventLoop().execute {
+                claimExecutor.execute {
                 if (completed.get()) {
                     return@execute
                 }
@@ -432,7 +518,7 @@ class LoginManager(
                     }
 
                     val submitThrowable = runCatching {
-                        submitCredentialByChannel(playerChannel, credential)
+                        submitClaimedCredential(hyperZonePlayer, playerChannel, credential)
                     }.exceptionOrNull()
                     if (submitThrowable != null) {
                         failures += ModuleFailure(
@@ -451,10 +537,8 @@ class LoginManager(
                         return@execute
                     }
 
-                    (hyperZonePlayer as? VelocityHyperZonePlayer)?.bindSubmittedCredential(credential)
-
                     val verifyThrowable = runCatching {
-                        overVerify(hyperZonePlayer)
+                        overVerifyInternal(hyperZonePlayer, handledResult.userUUIDHint)
                     }.exceptionOrNull()
                     if (verifyThrowable != null) {
                         if (verifyThrowable !is InGameProfileConflictException) {
@@ -468,8 +552,13 @@ class LoginManager(
                         completeOnce(Result(status = Status.SUCCESS, winnerModuleId = claim.moduleId))
                         return@execute
                     } else {
-                        clearCredentialsByChannel(playerChannel)
-                        failures += ModuleFailure(claim.moduleId, "claimed success but profile was not attached")
+                        // 认证成功但凭证尚未绑定任何 User（例如名称/UUID 冲突导致无法建档）：
+                        // 保留已提交凭证，玩家才能继续用 /rename 或 /bindcode use 完成绑定；
+                        // 后续等待区重新派发时由 submitClaimedCredential 替换为最新凭证。
+                        failures += ModuleFailure(
+                            claim.moduleId,
+                            "claimed success but profile was not attached (unbound credential kept)"
+                        )
                     }
                 } else {
                     failures += ModuleFailure(claim.moduleId, handledResult.reason ?: "claim rejected")
@@ -489,7 +578,34 @@ class LoginManager(
         }
     }
 
+    /**
+     * 提交 claim 返回的凭证；等待区重新派发（/rename、/hzl re、阻塞认证回落等待区）时，
+     * 上一轮未绑定的同渠道凭证可能仍在会话中，此时用最新认证结果替换，避免重复提交失败。
+     *
+     * 跨渠道凭证仍按原逻辑拒绝，防止静默覆盖其他渠道的待绑定凭证。
+     */
+    private fun submitClaimedCredential(
+        hyperZonePlayer: VelocityHyperZonePlayer,
+        channel: Channel,
+        credential: HyperZoneCredential,
+    ) {
+        val existing = credentialsByChannel[channel]
+        if (existing == null) {
+            submitCredentialByChannel(channel, credential)
+        } else {
+            if (existing.channelId != credential.channelId) {
+                throw IllegalStateException(
+                    "玩家 channel=$channel 已存在凭证 ${existing.channelId}，必须先替换后再提交"
+                )
+            }
+            requireRegisteredCredentialChannel(credential)
+            credentialsByChannel[channel] = credential
+        }
+        hyperZonePlayer.bindSubmittedCredential(credential)
+    }
+
     private fun submitCredentialByChannel(channel: Channel, credential: HyperZoneCredential) {
+        requireRegisteredCredentialChannel(credential)
         val existing = credentialsByChannel[channel]
         if (existing != null) {
             throw IllegalStateException(
@@ -497,6 +613,22 @@ class LoginManager(
             )
         }
         credentialsByChannel[channel] = credential
+    }
+
+    /**
+     * 校验凭证渠道已在 `CredentialChannelRegistry` 注册，防止模块使用未声明/拼错的渠道 ID。
+     */
+    private fun requireRegisteredCredentialChannel(credential: HyperZoneCredential) {
+        val registry = CredentialChannelRegistryProvider.getOrNull() ?: return
+        val channelId = credential.channelId.trim()
+        if (channelId.isEmpty()) {
+            throw IllegalStateException("凭证渠道 ID 不能为空: ${credential.javaClass.name}")
+        }
+        if (!registry.isRegistered(channelId)) {
+            throw IllegalStateException(
+                "凭证渠道未注册: '$channelId'；请确认对应认证模块已启用并注册了该渠道"
+            )
+        }
     }
 
 
@@ -509,8 +641,21 @@ class LoginManager(
         return player.getProxyPlayerOrNull()?.getChannel()
     }
 
+    fun close() {
+        (claimExecutor as java.util.concurrent.ExecutorService).shutdownNow()
+    }
+
     companion object {
         const val DEFAULT_TIMEOUT_MILLIS: Long = 12_000
+
+        private fun defaultClaimExecutor(): Executor {
+            val counter = AtomicInteger(0)
+            return Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "hzl-login-claims-${counter.incrementAndGet()}").apply {
+                    isDaemon = true
+                }
+            }
+        }
     }
 }
 

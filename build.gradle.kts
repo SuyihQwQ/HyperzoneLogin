@@ -201,8 +201,10 @@ spotless {
             "subplugin/auth-offline/src/**/*.kt",
             "subplugin/auth-yggd/src/**/*.kt",
             "subplugin/data-merge/src/**/*.kt",
-            "subplugin/backend-hzlimbo/src/**/*.kt",
             "subplugin/helper-chatsession/src/**/*.kt",
+            "subplugin/compat-raknet/src/**/*.kt",
+            "subplugin/backend-nanolimbo/src/**/*.kt",
+            "subplugin/ipjoin-broadcast/src/**/*.kt",
             "subplugin/profile-skin/src/**/*.kt",
             "subplugin/safe/src/**/*.kt",
             "paper/src/**/*.kt",
@@ -222,8 +224,10 @@ spotless {
             "subplugin/auth-offline/build.gradle.kts",
             "subplugin/auth-yggd/build.gradle.kts",
             "subplugin/data-merge/build.gradle.kts",
-            "subplugin/backend-hzlimbo/build.gradle.kts",
             "subplugin/helper-chatsession/build.gradle.kts",
+            "subplugin/compat-raknet/build.gradle.kts",
+            "subplugin/backend-nanolimbo/build.gradle.kts",
+            "subplugin/ipjoin-broadcast/build.gradle.kts",
             "subplugin/profile-skin/build.gradle.kts",
             "subplugin/safe/build.gradle.kts",
             "paper/build.gradle.kts",
@@ -255,6 +259,7 @@ subprojects {
         maven("https://maven.fabricmc.net/")
         maven("https://maven.yuluo.dev/repository/maven-public/")
         maven("https://repo.opencollab.dev/maven-snapshots")
+        maven("https://repo.opencollab.dev/maven-releases/")
         maven("https://maven.elytrium.net/repo/")
         maven {
             name = "velocityctdSnapshots"

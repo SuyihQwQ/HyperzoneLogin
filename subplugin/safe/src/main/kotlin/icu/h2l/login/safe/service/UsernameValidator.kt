@@ -21,29 +21,55 @@
 
 package icu.h2l.login.safe.service
 
+import com.velocitypowered.api.command.CommandSource
 import icu.h2l.login.safe.SafeMessages
 import icu.h2l.login.safe.config.SafeConfig
+import icu.h2l.login.safe.config.UsernameSettings
 import net.kyori.adventure.text.Component
 
 class UsernameValidator(
-    private val config: SafeConfig.UsernameConfig
+    private val settings: () -> UsernameSettings,
 ) {
-    private val pattern by lazy { Regex(config.pattern) }
+    constructor(config: SafeConfig.UsernameConfig) : this({
+        UsernameSettings(
+            enable = config.enable,
+            minLength = config.minLength,
+            maxLength = config.maxLength,
+            denyLeadingOrTrailingWhitespace = config.denyLeadingOrTrailingWhitespace,
+            pattern = config.pattern,
+        )
+    })
 
-    fun validate(username: String): Component? {
-        if (!config.enable) {
+    private val lock = Any()
+    private var cachedPattern: String? = null
+    private var cachedRegex: Regex? = null
+
+    fun validate(username: String, source: CommandSource? = null): Component? {
+        val current = settings()
+        if (!current.enable) {
             return null
         }
-        if (username.length !in config.minLength..config.maxLength) {
-            return SafeMessages.usernameLengthInvalid()
+        if (username.length !in current.minLength..current.maxLength) {
+            return SafeMessages.usernameLengthInvalid(source)
         }
-        if (config.denyLeadingOrTrailingWhitespace && username != username.trim()) {
-            return SafeMessages.usernameWhitespaceInvalid()
+        if (current.denyLeadingOrTrailingWhitespace && username != username.trim()) {
+            return SafeMessages.usernameWhitespaceInvalid(source)
         }
-        if (!pattern.matches(username)) {
-            return SafeMessages.usernamePatternInvalid()
+        if (!regexFor(current.pattern).matches(username)) {
+            return SafeMessages.usernamePatternInvalid(source)
         }
         return null
     }
-}
 
+    private fun regexFor(pattern: String): Regex {
+        synchronized(lock) {
+            if (cachedPattern == pattern) {
+                cachedRegex?.let { return it }
+            }
+            val compiled = Regex(pattern)
+            cachedPattern = pattern
+            cachedRegex = compiled
+            return compiled
+        }
+    }
+}

@@ -27,4 +27,5 @@ data class PreparedYggdrasilAuth(
     val result: YggdrasilAuthResult,
     val credentialToSubmit: YggdrasilHyperZoneCredential? = null,
     val shouldOverVerify: Boolean = false,
+    val preparation: YggdrasilCredentialPreparation? = null,
 )

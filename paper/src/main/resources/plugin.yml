@@ -2,10 +2,10 @@ name: hzl-codecgen
 version: "1.0.0"
 main: icu.h2l.login.paper.CodecDumpPlugin
 api-version: "1.20"
-description: Dumps the vanilla registry codec (dimension codec + tags) for backend-hzlimbo.
+description: Dumps the vanilla registry codec (dimension codec + tags) for HZL limbo protocol tooling.
 commands:
   codecgen:
-    description: Dump the registry codec and tags for backend-hzlimbo.
+    description: Dump the registry codec and tags for HZL limbo protocol tooling.
     permission: hzl.codecgen
     permission-message: "§cYou do not have permission to use this command."
 permissions:

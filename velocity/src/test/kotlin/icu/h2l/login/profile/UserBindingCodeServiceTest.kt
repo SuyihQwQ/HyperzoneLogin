@@ -60,6 +60,7 @@ class UserBindingCodeServiceTest {
 
     @BeforeEach
     fun setUp() {
+        MockStaticUtil.setCoreConfig(icu.h2l.login.config.CoreConfig())
         val logger = ComponentLogger.logger("UserBindingCodeServiceTest")
         val main = HyperZoneLoginMain(
             server = mockk<ProxyServer>(relaxed = true),
@@ -68,6 +69,7 @@ class UserBindingCodeServiceTest {
             plugin = mockk<HyperZoneApi>(relaxed = true),
         )
         main.messageService = MessageService(dataDirectory, logger).also { it.load(MessagesConfig()) }
+        icu.h2l.api.message.HyperZoneMessageServiceProvider.bind(main.messageService)
         repository = FakeBindingCodeStore()
         userService = FakeProfileService()
         hyperZonePlayer = FakeHyperZonePlayer()
@@ -179,18 +181,22 @@ class UserBindingCodeServiceTest {
 
     private class FakeBindingCodeStore : BindingCodeStore {
         val codes = LinkedHashMap<String, UUID>()
+        val createdAts = HashMap<String, Long>()
         var replaceCalls: Int = 0
 
         override fun replace(code: String, userUUID: UUID, createdAt: Long): Boolean {
             replaceCalls++
             codes.entries.removeIf { it.value == userUUID }
             codes[code] = userUUID
+            createdAts[code] = createdAt
             return true
         }
 
         override fun findCode(userUUID: UUID): String? = codes.entries.firstOrNull { it.value == userUUID }?.key
 
         override fun findProfileId(code: String): UUID? = codes[code]
+
+        override fun findCreatedAt(code: String): Long? = createdAts[code]
 
         override fun consume(code: String): Boolean = codes.remove(code) != null
 

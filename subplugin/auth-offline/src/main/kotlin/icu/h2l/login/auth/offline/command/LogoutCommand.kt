@@ -37,6 +37,8 @@ class LogoutCommand(
 		}
 
 		val result = authService.logout(source)
-		source.sendMessage(result.message)
+		if (!result.success) {
+			source.sendMessage(result.message)
+		}
 	}
 }

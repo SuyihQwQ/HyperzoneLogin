@@ -69,8 +69,11 @@ class BackendRuntimeProfileCompensator(
                 return
             }
 
-        val isRegisteredInProxy = VelocityGameProfileReflection.connectionsByUuid(proxyServer).values.any { it === connectedPlayer }
-             VelocityGameProfileReflection.connectionsByName(proxyServer).values.any { it === connectedPlayer }
+        val isRegisteredInProxy = isRegisteredInProxy(
+            connectionsByUuid = VelocityGameProfileReflection.connectionsByUuid(proxyServer),
+            connectionsByName = VelocityGameProfileReflection.connectionsByName(proxyServer),
+            connectedPlayer = connectedPlayer,
+        )
         val currentGameProfile = connectedPlayer.gameProfile
         val activeIdentity = event.hyperZonePlayer.activeInGameProfile
             ?: run {
@@ -112,6 +115,15 @@ class BackendRuntimeProfileCompensator(
         if (currentGameProfile.id != targetGameProfile.id) {
             warnSignedIdentityRisk(connectedPlayer, currentGameProfile.id, targetGameProfile.id)
         }
+    }
+
+    internal fun isRegisteredInProxy(
+        connectionsByUuid: Map<UUID, ConnectedPlayer>,
+        connectionsByName: Map<String, ConnectedPlayer>,
+        connectedPlayer: ConnectedPlayer,
+    ): Boolean {
+        return connectionsByUuid.values.any { it === connectedPlayer } ||
+            connectionsByName.values.any { it === connectedPlayer }
     }
 
     private fun applyRuntimeProfileSwap(

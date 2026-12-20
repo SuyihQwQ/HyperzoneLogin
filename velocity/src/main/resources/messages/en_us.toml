@@ -1,0 +1,159 @@
+[common]
+only-player = "<red>This command can only be used by players.</red>"
+no-permission = "<red>You do not have permission.</red>"
+player-state-unavailable = "<red>Unable to resolve the current login-session player.</red>"
+
+[chat]
+must-verify-before-chat = "<yellow>You are still in the authentication waiting area; chat unlocks after verification.</yellow><gray> Follow the chat prompts to sign in; if you want to give up, simply quit the game.</gray>"
+only-allowed-commands = "<yellow>You are in the authentication waiting area; only authentication commands are available right now.</yellow><gray> Follow the chat prompts; if a profile conflict is reported, use </gray><white>/rename [new-name]</white><gray> or </gray><white>/bindcode use [binding-code]</white><gray>.</gray>"
+waiting-area-only = "<yellow>This command can only be used in the waiting-area server.</yellow>"
+
+[rename]
+usage = "<yellow>Usage: /rename <new-registration-name></yellow>"
+not-in-waiting-area = "<red>Only players still in the waiting area can change the current profile-registration name.</red>"
+already-bound = "<yellow>A formal profile is already attached. /rename only applies to waiting-area sessions that have not created a profile yet.</yellow>"
+same-as-current = "<yellow>The new registration name is the same as the current pending one.</yellow>"
+create-blocked = "<red>This name is still unavailable for profile creation: <reason></red><newline/><yellow>Please choose a new non-conflicting name (/rename [new-name]) or bind to an existing profile with /bindcode use [binding-code].</yellow>"
+no-credentials = "<yellow>There is no pending registration information to rename right now.</yellow><gray> Please finish authenticating through your channel first; if you are already verified but still cannot enter, use </gray><white>/bindcode use [binding-code]</white><gray> as instructed to bind an existing profile, or reconnect and try again; if it still fails, contact an administrator.</gray>"
+context-conflict = "<yellow>There are multiple or conflicting pending profile-creation credentials, so /rename cannot be applied safely.</yellow><gray> Please reconnect and try again; if it still fails, contact an administrator.</gray>"
+success = "<green>The profile-registration name for this waiting-area session is now <white><name></white><green>. Retrying the waiting-area flow with this name...</green>"
+remember-name = "<yellow>Please remember and use this name from now on: <white><name></white><yellow>.</yellow><gray> If an identity conflict is still reported afterwards, use </gray><white>/bindcode use [binding-code]</white><gray> to bind to the existing profile.</gray>"
+link-required = "<yellow>Your new name has been remembered, but profile creation is still blocked by an identity conflict: <reason></yellow><newline/><gray>This usually means the account needs to be bound to an existing profile. Use </gray><white>/bindcode use [binding-code]</white><gray> to complete the binding.</gray>"
+event-failed = "<red>Failed to trigger the rename flow: <reason></red>"
+unsupported = "<red>This authentication channel does not support changing the pending registration name. Please contact an administrator.</red>"
+
+[bindcode]
+command-usage = "<yellow>Usage: /bindcode generate or /bindcode use [binding-code]</yellow>"
+command-use-usage = "<yellow>Usage: /bindcode use [binding-code]</yellow>"
+
+[bindcode.generate]
+no-user = "<red>No bound profile is attached right now, so a binding code cannot be generated.</red>"
+failed = "<red>Failed to generate a binding code. Please try again later.</red>"
+
+[bindcode.existing]
+header = "<yellow>You already have an active binding code. Let the player who needs to bind to your profile use it directly:</yellow>"
+footer = "<gray>Target profile: <white><profile_name></white><gray>; the other player should enter </gray><white>/bindcode use [binding-code]</white><gray> in the waiting area; this code can only be used once and does not need to be regenerated.</gray>"
+
+[bindcode.generated]
+header = "<yellow>Binding code generated. Send it to the player who needs to bind to your profile:</yellow>"
+hover-copy = "<green>Click to copy the binding code</green>"
+footer = "<gray>Target profile: <white><profile_name></white><gray>; the other player should enter </gray><white>/bindcode use [binding-code]</white><gray> in the waiting area; this code can only be used once.</gray>"
+
+[bindcode.use]
+verify-first = "<red>Please finish the current authentication flow before using a binding code.</red>"
+already-bound = "<yellow>You already have a bound profile, so you do not need to use another binding code.</yellow>"
+no-credentials = "<red>There are no verified credentials available for binding right now.</red><yellow> Finish authenticating through your channel first (use /login for offline accounts; premium or Floodgate verification runs automatically), then use the binding code.</yellow>"
+empty = "<red>The binding code cannot be empty.</red>"
+invalid = "<red>The binding code does not exist or has already been used. Please confirm the code with the other player.</red>"
+expired = "<red>The binding code has expired. Please ask for a new one.</red>"
+bind-failed = "<red>Binding failed. Please try again later.</red>"
+bind-failed-with-reason = "<red>Binding failed: <reason></red>"
+consume-failed = "<red>The binding was written, but destroying the binding code failed. Please contact an administrator.</red>"
+attach-failed = "<red>The binding code was used, but loading the profile failed. Please contact an administrator.</red>"
+attach-failed-with-reason = "<red>The binding code was used, but loading the profile failed: <reason></red>"
+success = "<green>Binding succeeded. It is now linked to profile <white><profile_name></white><green>.</green><gray> Entering the server...</gray>"
+
+[bindcode.use.merge]
+same = "<yellow>The current profile is already the target profile of this binding code. No merge is needed.</yellow>"
+success = "<green>The current profile has been merged and switched to the target profile <white><profile_name></white><green>.</green>"
+failed = "<red>Failed to merge the current profile into the target profile. Please contact an administrator.</red>"
+failed-with-reason = "<red>Failed to merge the current profile into the target profile: <reason></red>"
+
+[unbind]
+not-attached = "<red>There is no attached profile to unbind.</red>"
+no-credential = "<red>There is no channel credential available for unbinding.</red>"
+unsupported = "<red>Unbinding is not supported for the current channel.</red>"
+failed = "<red>Failed to delete the current channel binding. Please contact an administrator.</red>"
+disconnected = "<red>The binding for the current login channel has been deleted and you have been disconnected.</red><gray> Please log in again and use </gray><white>/bindcode use [binding-code]</white><gray> to bind to the target profile.</gray>"
+
+[hzl]
+reloaded = "<green>Reloaded!</green>"
+config-regenerated = "<green>Regenerated <count> config file(s) (kept old values, removed extra keys, added missing defaults).</green>"
+reauth-start = "<yellow>Re-authentication has started...</yellow>"
+reauth-already-verified = "<yellow>This session is already verified and attached; re-authentication only applies to waiting-area sessions.</yellow>"
+auth-flow-unavailable = "<red>No available authentication waiting-area flow is enabled right now.</red>"
+
+[hzl.usage]
+reload = "<yellow>/hzl reload</yellow>"
+re = "<yellow>/hzl re</yellow>"
+bindcode-generate = "<yellow>/hzl bindcode generate</yellow>"
+bindcode-use = "<yellow>/hzl bindcode use [binding-code]</yellow>"
+uuid = "<yellow>/hzl uuid</yellow>"
+user = "<yellow>/hzl user | /hzl user list | /hzl user use [index|name|UUID]</yellow>"
+sync = "<yellow>/hzl sync [userUUID]</yellow>"
+
+[hzl.uuid]
+proxy-player = "<yellow>[ProxyPlayer] name=<name> uuid=<uuid></yellow>"
+session = "<yellow>[Session] name=<name> uuid=<uuid></yellow>"
+hyper-player = "<yellow>[HyperZonePlayer] verified=<verified> attachedUser=<attached_user> waitingArea=<waiting_area> registrationName=<registration_name> canCreateUser=<can_create_user> credentials=<credentials></yellow>"
+user = "<yellow>[User] id=<id> name=<name> uuid=<uuid></yellow>"
+user-null = "<yellow>[User] null</yellow>"
+
+[hzl.user]
+usage = "<yellow>Usage: /hzl user | /hzl user list | /hzl user use [index|name|UUID]</yellow>"
+no-user = "<red>No HZL profile is attached right now, so in-game identities cannot be listed.</red>"
+empty = "<yellow>This profile has no in-game identity records yet.</yellow>"
+list-header = "<green>Profile <white><user_uuid></white><green> has <white><count></white><green> in-game identities:</green>"
+entry = "<gray>[<index>] <name> (<uuid>)</gray>"
+entry-active = "<green>[<index>] <name> (<uuid>) active</green>"
+not-found = "<red>No matching in-game identity found: <target></red>"
+switched = "<green>Active in-game identity switched to <white><name></white><green> (<uuid>).</green><gray>The new identity takes effect on the next game-area entry/login.</gray>"
+switch-failed = "<red>Failed to switch the active in-game identity: <reason></red>"
+
+[hzl.sync]
+usage = "<yellow>Usage: /hzl sync [userUUID] (userUUID is required from console)</yellow>"
+console-needs-id = "<red>userUUID is required when running sync from console.</red>"
+no-user = "<red>No HZL profile is attached right now, so sync cannot run.</red>"
+invalid-id = "<red>Invalid userUUID: <user_uuid></red>"
+not-found = "<red>Sync failed: user <user_uuid> was not found.</red>"
+failed = "<red>Sync failed: <reason></red>"
+result = "<green>Sync complete: profile <white><user_uuid></white><green>, scanned <white><scanned></white><green>, added <white><added></white><green>, existing <white><existing></white><green>, conflicts <white><conflicts></white><green>.</green>"
+conflict = "<red>Conflict: channel <channel>, name <name>, UUID <uuid>, reason: <reason></red>"
+
+[player]
+enter-waiting-area = "<yellow>You have entered the <gold>authentication waiting area</gold>.</yellow><gray> This is a temporary login area; your world, inventory and account data are completely safe. Once verified, you will be sent to the server automatically.</gray><newline/><gray>Follow the chat prompts to verify. If a profile conflict is reported, use </gray><white>/rename [new-name]</white><gray> or </gray><white>/bindcode use [binding-code]</white><gray>; if you want to give up, simply quit the game.</gray>"
+leave-waiting-area = "<green>You have left the authentication waiting area.</green>"
+enter-game-area = "<green>You have entered the game area. Have fun!</green>"
+leave-game-area = "<yellow>You have left the game area.</yellow>"
+verified-unbound = "<yellow>Verification succeeded, but your current game name or account identity conflicts with an existing profile, so a new profile cannot be created automatically.</yellow><newline/><gray>Try in order:</gray><newline/><yellow>1) Choose a new name: </yellow><white>/rename [new-name]</white><newline/><yellow>2) If the existing profile belongs to you: </yellow><gray>run </gray><white>/bindcode generate</white><gray> on the account that owns it, then run </gray><white>/bindcode use [binding-code]</white><gray> here.</gray><newline/><gray>You will stay in the waiting area and will not be kicked; you will enter the server automatically after binding or renaming.</gray>"
+ingame-profile-conflict = "<yellow>Verification succeeded, but the in-game identity from this channel conflicts with an existing profile: <reason></yellow><newline/><gray>If this existing profile belongs to you, run </gray><white>/bindcode generate</white><gray> on the account that owns it, then run </gray><white>/bindcode use [binding-code]</white><gray> here to bind it.</gray><newline/><gray>If this channel is already bound to the wrong profile, please contact an administrator.</gray>"
+profile-conflict-self = "<red>Another session with the same profile is already playing or entering the game area, so your entry has been blocked.</red><newline/><gray>If you are stuck during profile creation: use </gray><white>/rename [new-name]</white><gray> for a name conflict; if an identity conflict is still reported after renaming, use </gray><white>/bindcode use [binding-code]</white><gray> to complete the binding. If you believe this is a mistake, try again later or contact an administrator.</gray>"
+profile-conflict-other = "<yellow>A duplicate login with the same profile was detected; that session has been blocked from entering the game area.</yellow><gray> If this was not you, please check your account security or contact an administrator.</gray>"
+plugin-conflict = "<red>Login failed: a plugin conflict was detected. Please contact an administrator.</red>"
+
+[backend-auth]
+no-auth-server = "<red>No available authentication waiting server is configured.</red>"
+unknown-reason = "<red>Unknown reason</red>"
+auth-backend-connect-failed = "<red>Failed to connect to the authentication waiting server.</red>"
+bridge-disconnected = "<red>The authentication waiting server disconnected you.</red>"
+misconfigured-disconnect = "<red>The authentication waiting server is misconfigured. Please contact an administrator.</red>"
+unavailable-disconnect = "<red>The authentication waiting server is unavailable. Please contact an administrator.</red>"
+must-verify-before-transfer = "<yellow>Please finish authentication before entering other servers.</yellow>"
+
+[backend-auth.enter-failed]
+exception = "<red>Failed to enter the authentication waiting server: <reason></red>"
+reason = "<red>Failed to enter the authentication waiting server: <reason></red>"
+
+[backend-auth.exit]
+no-target = "<yellow>There is currently no return target server, so the authentication waiting area cannot be exited.</yellow>"
+server-missing = "<red>Failed to return to the target server after leaving the authentication waiting area: target server <white><server></white><red> does not exist.</red>"
+failure-exception = "<red>Failed to return to the target server after leaving the authentication waiting area: <reason></red>"
+failure-reason = "<red>Failed to return to the target server after leaving the authentication waiting area: <reason></red>"
+
+[backend-auth.verified]
+no-target = "<yellow>Authentication completed, but there is currently no target server to return to automatically.</yellow>"
+server-missing = "<red>Authentication completed, but the auto-return target server <white><server></white><red> does not exist.</red>"
+failure-exception = "<red>Authentication completed, but auto-connecting to the target server failed: <reason></red>"
+failure-reason = "<red>Authentication completed, but auto-connecting to the target server failed: <reason></red>"
+
+[exit]
+still-in-waiting-area = "<yellow>You are still in the authentication waiting area. Once verified, the system will take you to the game automatically, so there is no need to exit manually.</yellow><gray> If verification makes no progress for a long time, please reconnect.</gray>"
+not-in-waiting-area = "<yellow>You are not in a waiting area right now, so there is nothing to exit.</yellow>"
+attempted = "<green>Attempted to exit the authentication waiting area.</green>"
+
+[over]
+usage = "<yellow>Usage: /over</yellow>"
+disabled = "<yellow>Slow-test mode is disabled, so /over is unavailable.</yellow>"
+not-in-waiting-area = "<red>Only players who are still in the waiting area can use /over.</red>"
+failed = "<red>/over failed. Please verify the current credential/profile state and try again.</red>"
+blocked-by-slow-test = "<yellow>Slow-test mode is enabled.</yellow><gray> Direct external overVerify calls are being ignored; enter </gray><white>/over</white><gray> in the core waiting area to complete final verification.</gray>"

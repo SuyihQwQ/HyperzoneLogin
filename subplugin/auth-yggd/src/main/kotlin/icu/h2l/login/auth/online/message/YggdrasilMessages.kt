@@ -24,7 +24,9 @@ package icu.h2l.login.auth.online.message
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageServiceProvider
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.login.auth.online.record.YggdrasilFailureReason
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 
 object YggdrasilMessages {
     private const val NAMESPACE = "auth-yggd"
@@ -37,33 +39,46 @@ object YggdrasilMessages {
         return render(player, "auth-succeeded")
     }
 
-    fun profileResolveFailed(player: HyperZonePlayer, reason: String): Component {
-        return render(player, "profile-resolve-failed",
-            HyperZoneMessagePlaceholder.text("reason", reason)
-        )
-    }
-
-    fun verifyCompleteFailed(player: HyperZonePlayer, reason: String): Component {
-        return render(player, "verify-complete-failed",
-            HyperZoneMessagePlaceholder.text("reason", reason)
-        )
-    }
-
-    fun authFailed(player: HyperZonePlayer, reason: String): Component {
-        return render(player, "auth-failed", HyperZoneMessagePlaceholder.text("reason", reason))
-    }
-
-    fun firstBatchFailed(player: HyperZonePlayer, reason: String, statusCode: Int?): Component {
+    fun profileResolveFailed(player: HyperZonePlayer, reason: YggdrasilFailureReason): Component {
         return render(
             player,
-            if (statusCode != null) "first-batch-failed-with-status" else "first-batch-failed",
-            HyperZoneMessagePlaceholder.text("reason", reason),
-            HyperZoneMessagePlaceholder.text("status", statusCode ?: "")
+            "profile-resolve-failed",
+            HyperZoneMessagePlaceholder.component("reason", reasonComponent(player, reason))
         )
     }
 
-    fun firstBatchTimeout(player: HyperZonePlayer): Component {
-        return render(player, "first-batch-timeout")
+    fun verifyCompleteFailed(player: HyperZonePlayer, reason: YggdrasilFailureReason): Component {
+        return render(
+            player,
+            "verify-complete-failed",
+            HyperZoneMessagePlaceholder.component("reason", reasonComponent(player, reason))
+        )
+    }
+
+    fun authFailed(player: HyperZonePlayer, reason: YggdrasilFailureReason): Component {
+        return render(
+            player,
+            "auth-failed",
+            HyperZoneMessagePlaceholder.component("reason", reasonComponent(player, reason))
+        )
+    }
+
+    /**
+     * 按玩家 locale 渲染失败原因本身（不带外层模板）。
+     */
+    fun reasonComponent(player: HyperZonePlayer, reason: YggdrasilFailureReason): Component {
+        return render(player, reason.key, *reason.placeholders.toTypedArray())
+    }
+
+    /**
+     * 渲染失败原因的纯文本摘要，用于事件日志字段（默认 locale）。
+     */
+    fun reasonText(reason: YggdrasilFailureReason): String {
+        val component = HyperZoneMessageServiceProvider.get().render(
+            "$NAMESPACE.${reason.key}",
+            *reason.placeholders.toTypedArray()
+        )
+        return PlainTextComponentSerializer.plainText().serialize(component)
     }
 
     private fun render(

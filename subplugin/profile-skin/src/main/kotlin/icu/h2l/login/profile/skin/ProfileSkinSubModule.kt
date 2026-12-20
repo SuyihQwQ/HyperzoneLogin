@@ -21,27 +21,41 @@
 
 package icu.h2l.login.profile.skin
 
+import com.velocitypowered.api.event.Subscribe
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.log.info
+import icu.h2l.api.log.warn
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
+import icu.h2l.login.profile.skin.api.db.ProfileSkinCacheTable
+import icu.h2l.login.profile.skin.api.db.ProfileSkinUserTable
 import icu.h2l.login.profile.skin.config.ProfileSkinConfigLoader
 import icu.h2l.login.profile.skin.config.ProfileSkinDebug
-import icu.h2l.login.profile.skin.db.*
+import icu.h2l.login.profile.skin.db.ProfileSkinCacheRepository
+import icu.h2l.login.profile.skin.db.ProfileSkinCacheTableManager
+import icu.h2l.login.profile.skin.db.ProfileSkinProfileRepository
+import icu.h2l.login.profile.skin.net.MineSkinClient
 import icu.h2l.login.profile.skin.service.ProfileSkinAuthenticatedListener
+import icu.h2l.login.profile.skin.service.ProfileSkinBindingService
+import icu.h2l.login.profile.skin.service.ProfileSkinRuntimeCache
 import icu.h2l.login.profile.skin.service.ProfileSkinSelfReplayService
 import icu.h2l.login.profile.skin.service.ProfileSkinService
+import icu.h2l.login.profile.skin.service.ProfileSkinTextureLoader
+import icu.h2l.login.profile.skin.service.ProfileSkinUpdateBroadcaster
 import java.util.*
 
 class ProfileSkinSubModule : HyperSubModule {
     lateinit var tableManager: ProfileSkinCacheTableManager
     lateinit var cacheRepository: ProfileSkinCacheRepository
     lateinit var profileRepository: ProfileSkinProfileRepository
+    lateinit var bindingService: ProfileSkinBindingService
+    lateinit var runtimeCache: ProfileSkinRuntimeCache
     lateinit var authenticatedListener: ProfileSkinAuthenticatedListener
     lateinit var service: ProfileSkinService
     lateinit var selfReplayService: ProfileSkinSelfReplayService
@@ -65,38 +79,65 @@ class ProfileSkinSubModule : HyperSubModule {
         tableManager = ProfileSkinCacheTableManager(databaseManager, cacheTable, userTable)
         cacheRepository = ProfileSkinCacheRepository(databaseManager, cacheTable)
         profileRepository = ProfileSkinProfileRepository(databaseManager, userTable)
+        bindingService = ProfileSkinBindingService(profileRepository, cacheRepository)
+        runtimeCache = ProfileSkinRuntimeCache(
+            ProfileSkinTextureLoader { userUUID ->
+                bindingService.findSkinId(userUUID)?.let { skinId ->
+                    cacheRepository.findBySkinId(skinId)?.textures
+                }
+            }
+        )
         UserMergeHandlerRegistry.register(object : UserMergeHandler {
             override val handlerId: String = "profile-skin"
 
             override fun migrateUserBindings(sourceUserUUID: UUID, targetUserUUID: UUID) {
-                if (!profileRepository.migrateUserBindings(sourceUserUUID, targetUserUUID)) {
+                if (!bindingService.migrateUserBindings(sourceUserUUID, targetUserUUID)) {
                     throw IllegalStateException("皮肤绑定迁移失败")
                 }
             }
         })
         authenticatedListener = ProfileSkinAuthenticatedListener(proxy)
+        val updateBroadcaster = ProfileSkinUpdateBroadcaster(proxy, api.hyperZonePlayers)
         service = ProfileSkinService(
             config,
             cacheRepository,
-            profileRepository,
+            bindingService,
+            runtimeCache,
+            MineSkinClient(config),
             HyperZoneUserServiceProvider.get(),
-            api.hyperZonePlayers
+            api.hyperZonePlayers,
+            updateBroadcaster
         )
         selfReplayService = ProfileSkinSelfReplayService(
             api.hyperZonePlayers,
-            config,
-            cacheRepository,
-            profileRepository,
-            HyperZoneUserServiceProvider.get()
+            runtimeCache
         )
 
         tableManager.createTable()
+        cleanupOrphanCacheRows(config.cacheRetentionDays)
+
         proxy.eventManager.register(api, tableManager)
         proxy.eventManager.register(api, authenticatedListener)
         proxy.eventManager.register(api, service)
         proxy.eventManager.register(api, selfReplayService)
+        proxy.eventManager.register(api, object {
+            @Subscribe
+            fun onShutdown(@Suppress("UNUSED_PARAMETER") event: ProxyShutdownEvent) {
+                runtimeCache.close()
+            }
+        })
 
         info { "ProfileSkinSubModule 已加载，skin_cache / skin_profile、认证监听、皮肤修复与 self replay 监听器已注册" }
     }
-}
 
+    private fun cleanupOrphanCacheRows(retentionDays: Int) {
+        runCatching {
+            val deleted = bindingService.cleanupOrphanCacheRows(retentionDays)
+            if (deleted > 0) {
+                info { "已清理 $deleted 条孤儿皮肤缓存行（保留期 ${retentionDays} 天）" }
+            }
+        }.onFailure { throwable ->
+            warn { "启动时清理孤儿皮肤缓存失败: ${throwable.message}" }
+        }
+    }
+}

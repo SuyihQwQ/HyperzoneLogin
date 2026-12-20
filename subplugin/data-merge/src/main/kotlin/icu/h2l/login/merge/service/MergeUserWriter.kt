@@ -45,15 +45,26 @@ internal class MergeUserWriter(
     private val userTable: UserTable,
     private val inGameProfileTable: InGameProfileTable,
 ) {
-    fun findProfileId(profileName: String, gameUuid: UUID): UUID? {
-        val existingByUuid = inGameProfileTable.selectAll()
+    /**
+     * 按游戏内 UUID 查询所属 HZL User（只读）。
+     *
+     * 仅接受明确的 UUID 查询键，不做名称兜底；名称兜底必须由调用方显式调用
+     * [findProfileIdByNameLower] 决定。
+     */
+    fun findProfileIdByUuid(gameUuid: UUID): UUID? {
+        return inGameProfileTable.selectAll()
             .where { inGameProfileTable.uuid eq gameUuid }
             .limit(1)
             .firstOrNull()
-        if (existingByUuid != null) {
-            return existingByUuid[inGameProfileTable.userUUID]
-        }
+            ?.get(inGameProfileTable.userUUID)
+    }
 
+    /**
+     * 按规范化后的游戏内名称查询所属 HZL User（只读）。
+     *
+     * 仅接受明确名称键；名称可能映射到多个 User 时返回第一条。
+     */
+    fun findProfileIdByNameLower(profileName: String): UUID? {
         return inGameProfileTable.selectAll()
             .where { inGameProfileTable.nameLower eq normalizedName(profileName) }
             .limit(1)

@@ -29,20 +29,43 @@ import icu.h2l.login.auth.floodgate.config.FloodgateDebug
 import icu.h2l.api.player.getChannel
 import icu.h2l.login.auth.floodgate.FloodgateMessages
 import icu.h2l.login.auth.floodgate.service.FloodgateAuthService
+import io.netty.channel.Channel
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 
 class FloodgateVServerAuthListener(
     private val authService: FloodgateAuthService
 ) {
+    /**
+     * 已完成过一次登录派发的 channel。
+     *
+     * 阻塞认证回落到等待区后的自动重派发不再重复执行 Floodgate 完成流程，
+     * 避免重复提示；`/rename`、`/hzl re` 的显式重派发仍会重新执行。
+     */
+    private val attemptedChannels = ConcurrentHashMap.newKeySet<Channel>()
 
     @Subscribe(priority = Short.MAX_VALUE)
     fun onLoginHandleRequest(event: LoginHandleRequestEvent) {
         event.claim("auth-floodgate:primary") { context ->
+            val channel = context.proxyPlayer.getChannel()
+            if (context.metadata["mode"] != "backend" &&
+                context.metadata["source"] == "onAuthServerJoined" &&
+                channel in attemptedChannels
+            ) {
+                FloodgateDebug.log {
+                    "onLoginHandleRequest skip redundant waiting-area dispatch channel=$channel player=${context.session.originalName()}"
+                }
+                return@claim CompletableFuture.completedFuture(
+                    LoginHandleResult.failed("floodgate auth already attempted for this session")
+                )
+            }
+            attemptedChannels.add(channel)
             FloodgateDebug.log {
                 "onLoginHandleRequest before complete channel=${context.proxyPlayer.getChannel()} player=${context.session.originalName()} attachedUser=${context.session.hasAttachedUser()}"
             }
             val result = authService.complete(
                 channel = context.proxyPlayer.getChannel(),
+                player = context.proxyPlayer,
                 playerName = context.session.originalName()
             )
             FloodgateDebug.log {
@@ -55,7 +78,7 @@ class FloodgateVServerAuthListener(
             }
             if (!result.passed) {
                 if (result.disconnectOnFailure) {
-                    context.proxyPlayer.disconnect(result.userMessage ?: FloodgateMessages.genericDisconnect())
+                    context.proxyPlayer.disconnect(result.userMessage ?: FloodgateMessages.genericDisconnect(context.proxyPlayer))
                 } else {
                     result.userMessage?.let(context.session::sendMessage)
                 }
@@ -74,6 +97,8 @@ class FloodgateVServerAuthListener(
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
-        authService.clear(event.player.getChannel())
+        val channel = event.player.getChannel()
+        attemptedChannels.remove(channel)
+        authService.clear(channel)
     }
 }

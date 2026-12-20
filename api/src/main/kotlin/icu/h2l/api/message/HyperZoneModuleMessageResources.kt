@@ -22,6 +22,7 @@
 package icu.h2l.api.message
 
 import icu.h2l.api.util.ConfigCommentTranslatorProvider
+import icu.h2l.api.util.ConfigLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -31,9 +32,10 @@ import java.nio.file.StandardCopyOption
  */
 object HyperZoneModuleMessageResources {
     /**
-     * 将模块 jar 内打包的 locale 文件复制到 `messages/<namespace>` 和 `config-comments/<namespace>` 目录。
+     * 将模块 jar 内打包的 TOML locale 文件复制到 `messages/<namespace>` 和
+     * `config-comments/<namespace>` 目录。
      *
-     * 已存在的目标文件会被保留，不会覆盖用户自定义内容。
+     * 已存在的目标文件会被保留，不会覆盖用户自定义内容；旧版 `.conf` 会先迁移为 `.toml`。
      */
     fun copyBundledLocales(
         dataDirectory: Path,
@@ -62,12 +64,16 @@ object HyperZoneModuleMessageResources {
         type: String,
         locale: String
     ) {
-        val messageTarget = dir.resolve("$locale.conf")
-        if (Files.notExists(messageTarget)) {
-            val resourcePath = "$type/$namespace/$locale.conf"
+        val target = dir.resolve("$locale.toml")
+        // 优先迁移用户自定义的旧版 .conf，避免被内置 TOML 覆盖。
+        if (Files.notExists(target)) {
+            ConfigLoader.migrateLegacyConfIfNeeded(target)
+        }
+        if (Files.notExists(target)) {
+            val resourcePath = "$type/$namespace/$locale.toml"
             val resource = classLoader.getResourceAsStream(resourcePath)
             resource?.use { input ->
-                Files.copy(input, messageTarget, StandardCopyOption.REPLACE_EXISTING)
+                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
             }
         }
     }

@@ -21,49 +21,80 @@
 
 package icu.h2l.login.safe.service
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import icu.h2l.login.safe.config.StrictModeSettings
+import java.util.ArrayDeque
 
+/**
+ * 自动高峰防护模式。
+ *
+ * 每次尝试都会从 [settings] 读取最新配置，因此配置热重载后立即生效；
+ * 计数窗口有界，过期时间戳在每次访问时惰性清理。
+ */
 class StrictModeController(
-    private val enabled: Boolean,
-    windowSeconds: Int,
-    private val triggerAttempts: Int,
-    private val recoverAfterSeconds: Int,
-    private val logger: java.util.logging.Logger
+    private val settings: () -> StrictModeSettings,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val logger: java.util.logging.Logger,
 ) {
     data class StrictModeState(
         val active: Boolean,
-        val remainingSeconds: Long = 0
+        val remainingSeconds: Long = 0,
     )
 
-    private val windowMillis = windowSeconds.coerceAtLeast(1) * 1000L
-    private val globalAttempts = ConcurrentLinkedQueue<Long>()
-    private val activeUntil = AtomicLong(0)
-    private val announcedActive = AtomicBoolean(false)
+    private val lock = Any()
+    private val globalAttempts = ArrayDeque<Long>()
+    private var activeUntil = 0L
+    private var announcedActive = false
+
+    constructor(
+        enabled: Boolean,
+        windowSeconds: Int,
+        triggerAttempts: Int,
+        recoverAfterSeconds: Int,
+        logger: java.util.logging.Logger,
+        clock: () -> Long = { System.currentTimeMillis() },
+    ) : this(
+        settings = {
+            StrictModeSettings(
+                enabled = enabled,
+                triggerAttempts = triggerAttempts,
+                windowSeconds = windowSeconds,
+                recoverAfterSeconds = recoverAfterSeconds,
+            )
+        },
+        clock = clock,
+        logger = logger,
+    )
 
     fun recordAttemptAndGetState(): StrictModeState {
-        if (!enabled) {
-            return StrictModeState(false)
-        }
-
-        val now = System.currentTimeMillis()
-        cleanup(now)
-        globalAttempts.add(now)
-        if (globalAttempts.size >= triggerAttempts.coerceAtLeast(1)) {
-            val nextActiveUntil = now + recoverAfterSeconds.coerceAtLeast(1) * 1000L
-            val previous = activeUntil.getAndUpdate { current -> maxOf(current, nextActiveUntil) }
-            if (nextActiveUntil > previous && announcedActive.compareAndSet(false, true)) {
-                logger.warning("Safe strict mode 已启用：检测到短时间内大量连接请求")
+        val current = settings()
+        val now = clock()
+        synchronized(lock) {
+            if (!current.enabled) {
+                return StrictModeState(false)
             }
+
+            val windowMillis = current.windowSeconds.coerceAtLeast(1) * 1000L
+            cleanupLocked(now, windowMillis)
+            globalAttempts.addLast(now)
+            val trigger = current.triggerAttempts.coerceAtLeast(1)
+            if (globalAttempts.size >= trigger) {
+                val nextActiveUntil = now + current.recoverAfterSeconds.coerceAtLeast(1) * 1000L
+                val previous = activeUntil
+                activeUntil = maxOf(activeUntil, nextActiveUntil)
+                if (nextActiveUntil > previous && !announcedActive) {
+                    announcedActive = true
+                    logger.warning("Safe strict mode 已启用：检测到短时间内大量连接请求")
+                }
+            }
+            return currentStateLocked(now)
         }
-        return currentState(now)
     }
 
-    private fun currentState(now: Long = System.currentTimeMillis()): StrictModeState {
-        val deadline = activeUntil.get()
+    private fun currentStateLocked(now: Long): StrictModeState {
+        val deadline = activeUntil
         if (deadline <= now) {
-            if (announcedActive.compareAndSet(true, false)) {
+            if (announcedActive) {
+                announcedActive = false
                 logger.info("Safe strict mode 已恢复到普通模式")
             }
             return StrictModeState(false)
@@ -71,14 +102,16 @@ class StrictModeController(
         return StrictModeState(true, ((deadline - now) / 1000).coerceAtLeast(1))
     }
 
-    private fun cleanup(now: Long) {
+    private fun cleanupLocked(now: Long, windowMillis: Long) {
         while (true) {
-            val head = globalAttempts.peek() ?: break
+            val head = globalAttempts.peekFirst() ?: break
             if (now - head < windowMillis) {
                 break
             }
-            globalAttempts.poll()
+            globalAttempts.removeFirst()
         }
     }
-}
 
+    /** 供测试/诊断使用：当前窗口内记录的全局尝试次数。 */
+    internal fun trackedAttemptCount(): Int = synchronized(lock) { globalAttempts.size }
+}

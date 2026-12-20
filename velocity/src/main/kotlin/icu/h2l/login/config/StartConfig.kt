@@ -22,10 +22,10 @@
 package icu.h2l.login.config
 
 /**
- * start.conf — HyperZoneLogin 启动前置配置。
+ * start.toml — HyperZoneLogin 启动前置配置。
  *
- * 此配置不参与 i18n 翻译，不走 ConfigLoader，由 StartConfigLoader 直接读写。
- * 它是第一个被加载的配置文件，用于确定后续所有配置的语言。
+ * 此配置不参与 i18n 翻译，由 StartConfigLoader 直接读写 TOML 节点
+ * （不经过 @Comment 翻译流程）。它是第一个被加载的配置文件，用于确定后续所有配置的语言。
  *
  * @property language 配置注释语言（如 zh_cn / en_us）。对应 config-comments 资源目录中的 locale key。
  * @property ready    就绪标志。必须设为 true 后插件才会正常启动。

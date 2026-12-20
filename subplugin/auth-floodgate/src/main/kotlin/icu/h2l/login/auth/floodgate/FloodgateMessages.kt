@@ -21,40 +21,33 @@
 
 package icu.h2l.login.auth.floodgate
 
+import com.velocitypowered.api.command.CommandSource
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageServiceProvider
-import icu.h2l.api.player.HyperZonePlayer
 import net.kyori.adventure.text.Component
 
 object FloodgateMessages {
     private const val NAMESPACE = "auth-floodgate"
 
+    /**
+     * 登录期玩家对象创建失败时的断开提示。
+     *
+     * 该阶段尚无可用玩家上下文（locale 未知），使用默认 locale 渲染。
+     */
     fun initPlayerFailed(): Component {
         return render("init-player-failed")
     }
 
-    fun createBlocked(player: HyperZonePlayer): Component {
-        return render(player, "create-blocked")
+    fun completeFailed(source: CommandSource?): Component {
+        return render(source, "complete-failed")
     }
 
-    fun createBlockedByName(playerName: String): Component {
-        return render("create-blocked",
-            HyperZoneMessagePlaceholder.text("player", playerName)
-        )
+    fun bindingConflict(source: CommandSource?): Component {
+        return render(source, "binding-conflict")
     }
 
-    fun completeFailed(player: HyperZonePlayer): Component {
-        return render(player, "complete-failed")
-    }
-
-    fun completeFailedByName(playerName: String): Component {
-        return render("complete-failed",
-            HyperZoneMessagePlaceholder.text("player", playerName)
-        )
-    }
-
-    fun genericDisconnect(): Component {
-        return render("generic-disconnect")
+    fun genericDisconnect(source: CommandSource?): Component {
+        return render(source, "generic-disconnect")
     }
 
     private fun render(
@@ -65,11 +58,10 @@ object FloodgateMessages {
     }
 
     private fun render(
-        player: HyperZonePlayer,
+        source: CommandSource?,
         key: String,
         vararg placeholders: HyperZoneMessagePlaceholder
     ): Component {
-        return HyperZoneMessageServiceProvider.get().render(player, "$NAMESPACE.$key", *placeholders)
+        return HyperZoneMessageServiceProvider.get().render(source, "$NAMESPACE.$key", *placeholders)
     }
 }
-

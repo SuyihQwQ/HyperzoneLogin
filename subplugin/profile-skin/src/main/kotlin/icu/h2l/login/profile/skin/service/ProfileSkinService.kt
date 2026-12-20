@@ -21,64 +21,33 @@
 
 package icu.h2l.login.profile.skin.service
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.event.profile.UserAttachedEvent
 import icu.h2l.api.event.profile.ProfilePropertiesApplyEvent
-import icu.h2l.login.profile.skin.event.ProfileSkinPreprocessEvent
-import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 import icu.h2l.api.log.error
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.profile.HyperZoneUserService
+import icu.h2l.login.profile.skin.ProfileSkinMessages
+import icu.h2l.login.profile.skin.config.ProfileSkinConfig
+import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 import icu.h2l.login.profile.skin.data.ProfileSkinModel
 import icu.h2l.login.profile.skin.data.ProfileSkinSource
 import icu.h2l.login.profile.skin.data.ProfileSkinTextures
-import icu.h2l.login.profile.skin.ProfileSkinMessages
-import icu.h2l.login.profile.skin.config.MineSkinMethod
-import icu.h2l.login.profile.skin.config.ProfileSkinConfig
+import icu.h2l.login.profile.skin.db.ProfileSkinCacheRecord
 import icu.h2l.login.profile.skin.db.ProfileSkinCacheRepository
-import icu.h2l.login.profile.skin.db.ProfileSkinCacheRepository.SaveResult
-import icu.h2l.login.profile.skin.db.ProfileSkinProfileRepository
-import icu.h2l.login.profile.skin.net.HttpProxySupport
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
+import icu.h2l.login.profile.skin.db.shouldSkipSave
+import icu.h2l.login.profile.skin.db.shouldUseSharedCacheEntry
+import icu.h2l.login.profile.skin.event.ProfileSkinPreprocessEvent
+import icu.h2l.login.profile.skin.net.ProfileSkinRestorer
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.time.Duration
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
-import javax.imageio.ImageIO
-
-private class MineSkinRequestFailedException(
-    val method: MineSkinMethod,
-    val statusCode: Int,
-    val body: String
-) : IllegalStateException("MineSkin ${method.name} restore failed: HTTP $statusCode, body=$body")
-
-internal fun shouldRetryUploadAfterUrlReadFailure(statusCode: Int, body: String): Boolean {
-    if (statusCode != 400) {
-        return false
-    }
-
-    val root = runCatching {
-        JsonParser.parseString(body).asJsonObject
-    }.getOrNull() ?: return body.contains("Invalid image file size: undefined", ignoreCase = true)
-
-    val errorCode = root.getAsJsonPrimitive("errorCode")?.asString
-    val error = root.getAsJsonPrimitive("error")?.asString
-    return errorCode.equals("invalid_image", ignoreCase = true)
-            && error?.contains("Invalid image file size: undefined", ignoreCase = true) == true
-}
 
 @Suppress("UNUSED_PARAMETER")
 internal fun shouldUseSourceCache(shouldForceRestoreSignedTextures: Boolean): Boolean {
@@ -99,65 +68,43 @@ internal fun sanitizeFallbackTextures(
      * 当上游 signed textures 不可信且 MineSkin 修复失败时，不能再构造“value 存在但 signature 为空”的半残属性，
      * 因为 Velocity 的 `GameProfile.Property` 不接受空签名。
      *
-     * 这里采用折中策略：保留最开始传入的整份 signed textures 作为 profile 级 fallback，
-     * 同时配合 `sanitizeFallbackSourceHash` 禁止把这份不可信结果继续提升为 source 级缓存。
+     * 这里保留最开始传入的整份 textures 作为本次会话的内存级 fallback；
+     * fallback 不再写入正式 `skin_cache`，因此下次登录会重新尝试修复。
      */
     return textures
 }
 
-internal fun sanitizeFallbackSourceHash(
-    sourceHash: String?,
-    shouldForceRestoreSignedTextures: Boolean
-): String? {
-    return if (shouldForceRestoreSignedTextures) null else sourceHash
-}
-
 /**
- * MineSkin 成功响应中的签名约束参考并对齐自 SkinsRestorer：
- * - `ref/SkinsRestorer/shared/src/main/java/net/skinsrestorer/shared/connections/MineSkinAPIImpl.java`
- * - `ref/SkinsRestorer/shared/src/main/java/net/skinsrestorer/shared/connections/mineskin/responses/MineSkinUrlResponse.java`
- * - `ref/SkinsRestorer/api/src/main/java/net/skinsrestorer/api/property/SkinProperty.java`
+ * 只有携带非空签名的纹理才允许写入正式 `skin_cache`。
  *
- * SkinsRestorer 在成功路径上会把 MineSkin 返回的 `value + signature` 直接组装成必填签名的 `SkinProperty`；
- * 这里也在恢复阶段立即拒绝缺签名响应，避免把不可注入的半残 textures 写入缓存。
+ * 未签名纹理无法构造 Velocity `GameProfile.Property`，持久化它们既不能注入也不能复用；
+ * fallback 结果（包括未签名或未受信任签名）只保留在本次会话内存中，下次登录重试修复。
  */
-internal fun parseRestoredMineSkinTextures(body: String): ProfileSkinTextures {
-    val root = JsonParser.parseString(body).asJsonObject
-    if (root.getAsJsonPrimitive("success")?.asBoolean == false) {
-        throw IllegalStateException("MineSkin response indicates failure: $body")
-    }
-
-    val texture = root.getAsJsonObject("data")
-        ?.getAsJsonObject("texture")
-        ?: root.getAsJsonObject("skin")
-            ?.getAsJsonObject("texture")
-            ?.getAsJsonObject("data")
-        ?: throw IllegalStateException("MineSkin response missing signed texture payload: $body")
-
-    val value = texture.getAsJsonPrimitive("value")?.asString?.takeIf { it.isNotBlank() }
-        ?: throw IllegalStateException("MineSkin response missing value: $body")
-    val signature = texture.getAsJsonPrimitive("signature")?.asString?.takeIf { it.isNotBlank() }
-        ?: throw IllegalStateException("MineSkin response missing signature: $body")
-    return ProfileSkinTextures(value = value, signature = signature)
+internal fun isFormalCacheEligible(textures: ProfileSkinTextures): Boolean {
+    return textures.isSigned
 }
 
 class ProfileSkinService(
     private val config: ProfileSkinConfig,
     private val cacheRepository: ProfileSkinCacheRepository,
-    private val profileRepository: ProfileSkinProfileRepository,
+    private val bindingService: ProfileSkinBindingService,
+    private val runtimeCache: ProfileSkinRuntimeCache,
+    private val restorer: ProfileSkinRestorer,
     private val userService: HyperZoneUserService,
-    private val playerAccessor: HyperZonePlayerAccessor
+    private val playerAccessor: HyperZonePlayerAccessor,
+    private val updateBroadcaster: ProfileSkinUpdateBroadcaster? = null
 ) {
     private val pendingSkinBindings = ConcurrentHashMap<HyperZonePlayer, UUID>()
     private val playersWithSkinProcessingPrompt = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
 
-    private val httpClient: HttpClient =
-        HttpProxySupport.buildHttpClient(config.proxy, config.mineSkin.timeoutMillis)
-
     @Subscribe
     fun onPreprocess(event: ProfileSkinPreprocessEvent) {
-
-        notifyProcessingStarted(event.hyperZonePlayer)
+        // Floodgate/Bedrock 皮肤可能在玩家进入游戏区后才到达；这类晚到更新不向玩家刷“处理中”提示，
+        // 而是缓存纹理并向在线玩家广播更新。
+        val lateFloodgateUpdate = isFloodgateEntry(event.entryId) && event.hyperZonePlayer.hasAttachedUser()
+        if (!lateFloodgateUpdate) {
+            notifyProcessingStarted(event.hyperZonePlayer)
+        }
 
         val upstreamTextures = event.textures ?: extractTextures(event.authenticatedProfile)
         val source = (event.source ?: extractSkinSource(upstreamTextures))?.normalized()
@@ -172,67 +119,77 @@ class ProfileSkinService(
         }
 
         if (trustedUpstreamTextures != null) {
-            persistPreprocessedSkin(
-                event.hyperZonePlayer,
-                cacheRepository.save(
-                    source = source,
-                    textures = trustedUpstreamTextures,
-                    sourceHash = sourceHash,
-                    sourceCacheEligible = true
-                ),
-                source,
-                sourceHash,
-                "trusted signed upstream"
-            )
+            runtimeCache.markResolved(event.hyperZonePlayer, trustedUpstreamTextures)
+            val persisted = persistEligibleCacheEntry(source, trustedUpstreamTextures, sourceHash)
+            if (persisted != null) {
+                rememberPendingSkin(event.hyperZonePlayer, persisted.skinId, "trusted signed upstream")
+                logSaveResult(persisted, source, sourceHash, "trusted signed upstream")
+            } else {
+                warn {
+                    "[ProfileSkinFlow] preprocess trusted upstream cache persistence failed; textures stay in memory only: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
+                        describeSource(source)
+                    }"
+                }
+            }
             event.textures = trustedUpstreamTextures
-            notifyProcessingReady(event.hyperZonePlayer)
+            if (lateFloodgateUpdate) {
+                broadcastLateSkinUpdate(event.hyperZonePlayer)
+            } else {
+                notifyProcessingReady(event.hyperZonePlayer)
+            }
             return
         }
 
         if (upstreamTextures?.isSigned == true && !trustedSignedEntry) {
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] preprocess signed upstream not trusted: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
-                    describeSource(
-                        source
-                    )
+                    describeSource(source)
                 }"
             }
         }
 
         if (restoreSource != null) {
             if (shouldUseSourceCache(shouldForceRestoreSignedTextures) && sourceHash != null) {
-                cacheRepository.findBySourceHash(sourceHash)?.let { cached ->
+                val cached = findSourceCacheSafely(sourceHash)
+                if (cached != null) {
+                    runtimeCache.markResolved(event.hyperZonePlayer, cached.textures)
                     rememberPendingSkin(event.hyperZonePlayer, cached.skinId, "source cache hit")
                     ProfileSkinDebug.log {
                         "[ProfileSkinFlow] source cache hit: skin=${cached.skinId}, player=${event.hyperZonePlayer.logLabel}, sourceHash=${
-                            shortHash(
-                                sourceHash
-                            )
+                            shortHash(sourceHash)
                         }, source=${describeSource(source)}"
                     }
                     event.textures = cached.textures
-                    notifyProcessingReady(event.hyperZonePlayer)
+                    if (lateFloodgateUpdate) {
+                        broadcastLateSkinUpdate(event.hyperZonePlayer)
+                    } else {
+                        notifyProcessingReady(event.hyperZonePlayer)
+                    }
                     return
                 }
             }
 
             runCatching {
-                restoreTextures(restoreSource)
+                restorer.restore(restoreSource)
             }.onSuccess { restored ->
-                persistPreprocessedSkin(
-                    event.hyperZonePlayer,
-                    cacheRepository.save(
-                        source = source,
-                        textures = restored,
-                        sourceHash = sourceHash,
-                        sourceCacheEligible = true
-                    ),
-                    source,
-                    sourceHash,
-                    "restored textures"
-                )
+                runtimeCache.markResolved(event.hyperZonePlayer, restored)
+                val persisted = persistEligibleCacheEntry(source, restored, sourceHash)
+                if (persisted != null) {
+                    rememberPendingSkin(event.hyperZonePlayer, persisted.skinId, "restored textures")
+                    logSaveResult(persisted, source, sourceHash, "restored textures")
+                } else {
+                    warn {
+                        "[ProfileSkinFlow] preprocess restored cache persistence failed; textures stay in memory only: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
+                            describeSource(source)
+                        }"
+                    }
+                }
                 event.textures = restored
-                notifyProcessingReady(event.hyperZonePlayer)
+                if (lateFloodgateUpdate) {
+                    broadcastLateSkinUpdate(event.hyperZonePlayer)
+                } else {
+                    notifyProcessingReady(event.hyperZonePlayer)
+                }
                 return
             }.onFailure { throwable ->
                 error(throwable) {
@@ -242,66 +199,85 @@ class ProfileSkinService(
         } else {
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] preprocess restore skipped: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
-                    describeSource(
-                        source
-                    )
+                    describeSource(source)
                 }, reason=${describeRestoreSkipReason(source, shouldForceRestoreSignedTextures)}"
             }
         }
 
         if (upstreamTextures != null) {
             val fallbackTextures = sanitizeFallbackTextures(upstreamTextures, shouldForceRestoreSignedTextures)
-            val fallbackSourceHash = sanitizeFallbackSourceHash(sourceHash, shouldForceRestoreSignedTextures)
             if (shouldForceRestoreSignedTextures && fallbackTextures.isSigned) {
                 warn {
                     "[ProfileSkinFlow] preprocess fallback uses original untrusted signed textures after restore failure: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
-                        describeSource(
-                            source
-                        )
-                    }, sourceHashCacheDisabled=${fallbackSourceHash == null}"
+                        describeSource(source)
+                    }, persisted=false"
                 }
             }
-            persistPreprocessedSkin(
-                event.hyperZonePlayer,
-                cacheRepository.save(
-                    source = source,
-                    textures = fallbackTextures,
-                    sourceHash = fallbackSourceHash,
-                    sourceCacheEligible = false
-                ),
-                source,
-                fallbackSourceHash,
-                "upstream fallback"
-            )
+            // fallback 不写入 skin_cache / skin_profile：未签名纹理不可注入，未受信任纹理下次登录需重试修复。
+            runtimeCache.markResolved(event.hyperZonePlayer, fallbackTextures)
+            ProfileSkinDebug.log {
+                "[ProfileSkinFlow] preprocess fallback kept in memory only: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
+                    describeSource(source)
+                }, signed=${fallbackTextures.isSigned}"
+            }
             event.textures = fallbackTextures
-            notifyProcessingReadyWithFallback(event.hyperZonePlayer)
+            if (lateFloodgateUpdate) {
+                broadcastLateSkinUpdate(event.hyperZonePlayer)
+            } else {
+                notifyProcessingReadyWithFallback(event.hyperZonePlayer)
+            }
         } else {
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] preprocess finished without textures: player=${event.hyperZonePlayer.logLabel}, entry=${event.entryId}, source=${
-                    describeSource(
-                        source
-                    )
+                    describeSource(source)
                 }"
             }
-            notifyNoSkin(event.hyperZonePlayer)
+            if (!lateFloodgateUpdate) {
+                notifyNoSkin(event.hyperZonePlayer)
+            }
+        }
+    }
+
+    private fun isFloodgateEntry(entryId: String): Boolean {
+        return entryId.equals("floodgate", ignoreCase = true)
+    }
+
+    private fun broadcastLateSkinUpdate(hyperZonePlayer: HyperZonePlayer) {
+        runCatching {
+            updateBroadcaster?.broadcastSkinUpdate(hyperZonePlayer)
+        }.onFailure { throwable ->
+            warn {
+                "[ProfileSkinFlow] late skin broadcast failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
+            }
         }
     }
 
     @Subscribe
     fun onUserAttached(event: UserAttachedEvent) {
+        val player = event.hyperZonePlayer
+        val skinId = pendingSkinBindings.remove(player)
+        if (skinId != null) {
+            if (bindingService.bind(event.profile.id, skinId)) {
+                ProfileSkinDebug.log {
+                    "[ProfileSkinFlow] skin_profile linked: profile=${event.profile.id}, skin=$skinId, player=${player.logLabel}"
+                }
+                return
+            }
 
-        val skinId = pendingSkinBindings.remove(event.hyperZonePlayer) ?: return
-        if (profileRepository.bindProfile(event.profile.id, skinId)) {
-            ProfileSkinDebug.log {
-                "[ProfileSkinFlow] skin_profile linked: profile=${event.profile.id}, skin=$skinId, player=${event.hyperZonePlayer.logLabel}"
+            pendingSkinBindings[player] = skinId
+            warn {
+                "[ProfileSkinFlow] skin_profile link failed: profile=${event.profile.id}, skin=$skinId, player=${player.logLabel}"
             }
             return
         }
 
-        pendingSkinBindings[event.hyperZonePlayer] = skinId
-        warn {
-            "[ProfileSkinFlow] skin_profile link failed: profile=${event.profile.id}, skin=$skinId, player=${event.hyperZonePlayer.logLabel}"
+        if (runtimeCache.hasEntry(player)) {
+            // 本次预处理已给出结论（成功/回退/不可注入），直接使用内存结果，不再回查旧绑定。
+            return
         }
+
+        // 本次登录没有预处理结果（如离线/Floodgate 玩家），异步预取已落库的皮肤纹理。
+        runtimeCache.preload(player, event.profile.id)
     }
 
     @Subscribe
@@ -311,28 +287,40 @@ class ProfileSkinService(
         }.getOrNull()?.let { hyperZonePlayer ->
             pendingSkinBindings.remove(hyperZonePlayer)
             playersWithSkinProcessingPrompt.remove(hyperZonePlayer)
+            runtimeCache.remove(hyperZonePlayer)
         }
     }
 
+    /**
+     * 将内存中已准备好的皮肤纹理注入 profile properties。
+     *
+     * 该回调在事件循环上同步执行，**禁止**在此处查询数据库：纹理来自 [ProfileSkinRuntimeCache]，
+     * 由预处理阶段写入或 attach 阶段异步预取；缓存未命中时静默降级，不阻塞事件循环。
+     */
     @Subscribe
     fun onApply(event: ProfilePropertiesApplyEvent) {
-
-        val userUUID = userService.getAttachedUser(event.hyperZonePlayer)?.id ?: run {
+        val attachedUser = userService.getAttachedUser(event.hyperZonePlayer) ?: run {
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] apply listener failed: no attached DB profile, player=${event.hyperZonePlayer.logLabel}, base=${
-                    describeProfile(
-                        event.baseProfile
-                    )
+                    describeProfile(event.baseProfile)
                 }"
             }
             event.hyperZonePlayer.sendMessage(ProfileSkinMessages.repairFailed(event.hyperZonePlayer))
             return
         }
-        val skinId = profileRepository.findSkinIdByProfileId(userUUID) ?: return
-        val cached = cacheRepository.findBySkinId(skinId) ?: return
-        val textureProperty = cached.textures.toPropertyOrNull() ?: run {
+
+        val cachedTextures = runtimeCache.get(event.hyperZonePlayer) ?: run {
             ProfileSkinDebug.log {
-                "[ProfileSkinFlow] apply skipped incomplete textures: player=${event.hyperZonePlayer.logLabel}, skinId=$skinId, valueLength=${cached.textures.value.length}, signed=${cached.textures.isSigned}"
+                "[ProfileSkinFlow] apply skipped: no in-memory skin textures yet: player=${event.hyperZonePlayer.logLabel}, profile=${attachedUser.id}, base=${
+                    describeProfile(event.baseProfile)
+                }"
+            }
+            return
+        }
+
+        val textureProperty = cachedTextures.toPropertyOrNull() ?: run {
+            ProfileSkinDebug.log {
+                "[ProfileSkinFlow] apply skipped incomplete textures: player=${event.hyperZonePlayer.logLabel}, profile=${attachedUser.id}, valueLength=${cachedTextures.value.length}, signed=${cachedTextures.isSigned}"
             }
             return
         }
@@ -341,132 +329,80 @@ class ProfileSkinService(
         event.properties.add(textureProperty)
     }
 
-    private fun restoreTextures(source: ProfileSkinSource): ProfileSkinTextures {
-        val body = when (MineSkinMethod.from(config.mineSkin.method)) {
-            MineSkinMethod.URL -> restoreByUrlWithUploadRetry(source)
-            MineSkinMethod.UPLOAD -> restoreByUpload(source)
+    /**
+     * 查询同来源可复用缓存；数据库异常时仅告警并返回 null，让流程继续尝试 MineSkin 修复。
+     */
+    private fun findSourceCacheSafely(sourceHash: String): ProfileSkinCacheRecord? {
+        return try {
+            cacheRepository.findBySourceHash(sourceHash)
+        } catch (e: Exception) {
+            warn { "[ProfileSkinFlow] read source cache failed: sourceHash=${shortHash(sourceHash)}, reason=${e.message}" }
+            null
         }
-        return parseRestoredMineSkinTextures(body)
     }
 
-    private fun restoreByUrlWithUploadRetry(source: ProfileSkinSource): String {
-        return runCatching {
-            restoreByUrl(source)
-        }.recoverCatching { throwable ->
-            val failure = throwable as? MineSkinRequestFailedException
-            if (failure?.method != MineSkinMethod.URL
-                || !config.mineSkin.retryUploadOnUrlReadFailure
-                || !shouldRetryUploadAfterUrlReadFailure(failure.statusCode, failure.body)
-            ) {
-                throw throwable
-            }
-
+    /**
+     * 按显式分支持久化一条可复用的正式缓存行：
+     * 1. 先拒绝未签名纹理；
+     * 2. 有 sourceHash 时查询既有行；命中且内容未变化则跳过，否则调用 `update`；
+     * 3. 未命中时构造新记录并调用 `create`。
+     *
+     * 任何数据库失败都会记录告警并返回 null；调用方不得在返回 null 时绑定 skinId。
+     */
+    private fun persistEligibleCacheEntry(
+        source: ProfileSkinSource?,
+        textures: ProfileSkinTextures,
+        sourceHash: String?
+    ): ProfileSkinCacheRecord? {
+        if (!isFormalCacheEligible(textures)) {
             warn {
-                "[ProfileSkinFlow] MineSkin URL restore hit remote-read failure, retrying with upload: source=${
-                    describeSource(
-                        source
-                    )
-                }, status=${failure.statusCode}, errorBody=${failure.body}"
+                "[ProfileSkinFlow] refusing to persist unsigned textures into skin_cache: source=${describeSource(source)}"
             }
-            restoreByUpload(source)
-        }.getOrThrow()
-    }
-
-    private fun restoreByUrl(source: ProfileSkinSource): String {
-        val payload = JsonObject().apply {
-            addProperty("name", UUID.randomUUID().toString().substring(0, 6))
-            addProperty("variant", source.model)
-            addProperty("visibility", 0)
-            addProperty("url", source.skinUrl)
+            return null
         }
 
-        val request = HttpRequest.newBuilder()
-            .uri(URI.create(config.mineSkin.urlEndpoint))
-            .timeout(Duration.ofMillis(config.mineSkin.timeoutMillis))
-            .header("User-Agent", config.mineSkin.userAgent)
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
-            .build()
+        val cacheEligible = !sourceHash.isNullOrBlank()
+        return try {
+            val existing = if (shouldUseSharedCacheEntry(sourceHash, cacheEligible)) {
+                cacheRepository.findLatestBySourceHash(sourceHash!!)
+            } else {
+                null
+            }
+            if (shouldSkipSave(existing, source, textures, sourceHash, cacheEligible)) {
+                return existing
+            }
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) {
-            throw MineSkinRequestFailedException(MineSkinMethod.URL, response.statusCode(), response.body())
-        }
-        return response.body()
-    }
-
-    private fun restoreByUpload(source: ProfileSkinSource): String {
-        val bytes = requireValidSkin(source.skinUrl)
-        val boundary = "----HyperZoneLogin${UUID.randomUUID().toString().replace("-", "")}"
-        val separator = "--$boundary\r\n"
-        val end = "--$boundary--\r\n"
-        val body = ByteArrayOutputStream().use { output ->
-            output.write(separator.toByteArray(StandardCharsets.UTF_8))
-            output.write("Content-Disposition: form-data; name=\"name\"\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
-            output.write(UUID.randomUUID().toString().substring(0, 6).toByteArray(StandardCharsets.UTF_8))
-            output.write("\r\n".toByteArray(StandardCharsets.UTF_8))
-
-            output.write(separator.toByteArray(StandardCharsets.UTF_8))
-            output.write("Content-Disposition: form-data; name=\"variant\"\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
-            output.write(source.model.toByteArray(StandardCharsets.UTF_8))
-            output.write("\r\n".toByteArray(StandardCharsets.UTF_8))
-
-            output.write(separator.toByteArray(StandardCharsets.UTF_8))
-            output.write("Content-Disposition: form-data; name=\"visibility\"\r\n\r\n0\r\n".toByteArray(StandardCharsets.UTF_8))
-
-            output.write(separator.toByteArray(StandardCharsets.UTF_8))
-            output.write(
-                "Content-Disposition: form-data; name=\"file\"; filename=\"upload.png\"\r\n".toByteArray(
-                    StandardCharsets.UTF_8
+            val now = System.currentTimeMillis()
+            if (existing == null) {
+                val record = ProfileSkinCacheRecord(
+                    skinId = UUID.randomUUID(),
+                    sourceHash = sourceHash,
+                    sourceCacheEligible = cacheEligible,
+                    skinUrl = source?.skinUrl,
+                    skinModel = source?.model,
+                    textures = textures,
+                    updatedAt = now
                 )
-            )
-            output.write("Content-Type: image/png\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
-            output.write(bytes)
-            output.write("\r\n".toByteArray(StandardCharsets.UTF_8))
-            output.write(end.toByteArray(StandardCharsets.UTF_8))
-            output.toByteArray()
-        }
-
-        val request = HttpRequest.newBuilder()
-            .uri(URI.create(config.mineSkin.uploadEndpoint))
-            .timeout(Duration.ofMillis(config.mineSkin.timeoutMillis))
-            .header("User-Agent", config.mineSkin.userAgent)
-            .header("Content-Type", "multipart/form-data; boundary=$boundary")
-            .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-            .build()
-
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) {
-            throw MineSkinRequestFailedException(MineSkinMethod.UPLOAD, response.statusCode(), response.body())
-        }
-        return response.body()
-    }
-
-
-    private fun requireValidSkin(skinUrl: String): ByteArray {
-        val request = HttpRequest.newBuilder()
-            .uri(URI.create(skinUrl))
-            .timeout(Duration.ofMillis(config.mineSkin.timeoutMillis))
-            .header("User-Agent", config.mineSkin.userAgent)
-            .GET()
-            .build()
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray())
-        if (response.statusCode() !in 200..299) {
-            throw IllegalStateException("Skin download failed: HTTP ${response.statusCode()}")
-        }
-
-        val bytes = response.body()
-        ByteArrayInputStream(bytes).use { input ->
-            val image: BufferedImage = ImageIO.read(input)
-                ?: throw IllegalStateException("Skin image decode failed")
-            if (image.width != 64) {
-                throw IllegalStateException("Skin width is not 64")
+                cacheRepository.create(record)
+            } else {
+                val updated = existing.copy(
+                    sourceHash = sourceHash,
+                    sourceCacheEligible = cacheEligible,
+                    skinUrl = source?.skinUrl,
+                    skinModel = source?.model,
+                    textures = textures,
+                    updatedAt = now
+                )
+                cacheRepository.update(updated)
             }
-            if (image.height != 32 && image.height != 64) {
-                throw IllegalStateException("Skin height is not 64 or 32")
+        } catch (e: Exception) {
+            warn {
+                "[ProfileSkinFlow] persist skin_cache failed; skinId not bound: source=${describeSource(source)}, sourceHash=${
+                    shortHash(sourceHash)
+                }, reason=${e.message}"
             }
+            null
         }
-        return bytes
     }
 
     private fun extractTextures(profile: GameProfile?): ProfileSkinTextures? {
@@ -527,6 +463,10 @@ class ProfileSkinService(
     }
 
     private fun isTrustedSignedEntry(entryId: String): Boolean {
+        // Floodgate/Geyser 上传的 Bedrock 皮肤由上游签名，默认按受信任上游处理（不走 MineSkin 修复）。
+        if (isFloodgateEntry(entryId)) {
+            return true
+        }
         return config.trustedSignedTextureEntries.any { it.equals(entryId, ignoreCase = true) }
     }
 
@@ -548,17 +488,6 @@ class ProfileSkinService(
         }
     }
 
-    private fun persistPreprocessedSkin(
-        hyperZonePlayer: HyperZonePlayer,
-        result: SaveResult,
-        source: ProfileSkinSource?,
-        sourceHash: String?,
-        reason: String
-    ) {
-        rememberPendingSkin(hyperZonePlayer, result.record.skinId, reason)
-        logSaveResult(result, source, sourceHash, reason)
-    }
-
     private fun rememberPendingSkin(
         hyperZonePlayer: HyperZonePlayer,
         skinId: UUID,
@@ -566,7 +495,7 @@ class ProfileSkinService(
     ) {
         pendingSkinBindings[hyperZonePlayer] = skinId
         val userUUID = userService.getAttachedUser(hyperZonePlayer)?.id ?: return
-        if (profileRepository.bindProfile(userUUID, skinId)) {
+        if (bindingService.bind(userUUID, skinId)) {
             pendingSkinBindings.remove(hyperZonePlayer, skinId)
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] immediate skin_profile link: profile=$userUUID, skin=$skinId, player=${hyperZonePlayer.logLabel}, reason=$reason"
@@ -579,17 +508,15 @@ class ProfileSkinService(
     }
 
     private fun logSaveResult(
-        result: SaveResult,
+        record: ProfileSkinCacheRecord,
         source: ProfileSkinSource?,
         sourceHash: String?,
         reason: String
     ) {
         ProfileSkinDebug.log {
-            "[ProfileSkinFlow] skin cache ${result.action.name.lowercase()}: skin=${result.record.skinId}, reason=$reason, sourceHash=${
-                shortHash(
-                    sourceHash
-                )
-            }, reusable=${result.record.sourceCacheEligible}, source=${describeSource(source)}"
+            "[ProfileSkinFlow] skin cache written: skin=${record.skinId}, reason=$reason, sourceHash=${
+                shortHash(sourceHash)
+            }, reusable=${record.sourceCacheEligible}, source=${describeSource(source)}"
         }
     }
 

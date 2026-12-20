@@ -1,0 +1,159 @@
+[common]
+only-player = "<red>该命令只能由玩家执行。</red>"
+no-permission = "<red>没有权限。</red>"
+player-state-unavailable = "<red>当前无法获取登录态玩家对象。</red>"
+
+[chat]
+must-verify-before-chat = "<yellow>你还在认证等待区，完成验证后才能聊天。</yellow><gray>请按聊天栏提示完成登录/验证；如想放弃，直接退出游戏即可。</gray>"
+only-allowed-commands = "<yellow>当前处于认证等待区，暂时只能使用认证相关命令。</yellow><gray>请按聊天栏提示操作；档案冲突时可使用 </gray><white>/rename [新注册名]</white><gray> 或 </gray><white>/bindcode use [绑定码]</white><gray>。</gray>"
+waiting-area-only = "<yellow>该命令仅可在等待区服务器使用。</yellow>"
+
+[rename]
+usage = "<yellow>用法: /rename <新注册名></yellow>"
+not-in-waiting-area = "<red>只有仍在等待区的玩家才能修改当前建档注册名。</red>"
+already-bound = "<yellow>当前已绑定正式档案，rename 仅适用于尚未建档的等待区会话。</yellow>"
+same-as-current = "<yellow>新的注册名与当前待建档名称相同，无需重复修改。</yellow>"
+create-blocked = "<red>这个名称目前仍不能用于建档：<reason></red><newline/><yellow>请换一个不冲突的新名字（/rename [新注册名]），或使用 /bindcode use [绑定码] 绑定已有档案。</yellow>"
+no-credentials = "<yellow>当前没有可修改的待建档信息。</yellow><gray>请先完成当前渠道的认证；如果已经完成认证但仍无法进入游戏，请按提示使用 </gray><white>/bindcode use [绑定码]</white><gray> 绑定已有档案，或重新连接重试；仍无法解决请联系管理员处理。</gray>"
+context-conflict = "<yellow>当前存在多个或相互冲突的待建档凭证，无法安全执行 rename。</yellow><gray>请重新连接后再试；若仍失败，请联系管理员处理。</gray>"
+success = "<green>已将当前会话的建档注册名改为 <white><name></white><green>，系统正在用这个名字重试等待区流程…</green>"
+remember-name = "<yellow>请记住并在以后使用这个名字：<white><name></white><yellow>。</yellow><gray>如果之后仍提示身份冲突，请使用 </gray><white>/bindcode use [绑定码]</white><gray> 绑定到已有档案。</gray>"
+link-required = "<yellow>当前名字已经记住，但建档仍被身份冲突阻塞：<reason></yellow><newline/><gray>这通常说明该账号需要绑定到已有档案。请使用 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定。</gray>"
+event-failed = "<red>rename 流程触发失败：<reason></red>"
+unsupported = "<red>当前认证渠道不支持修改待建档注册名，请联系管理员处理。</red>"
+
+[bindcode]
+command-usage = "<yellow>用法: /bindcode generate 或 /bindcode use [绑定码]</yellow>"
+command-use-usage = "<yellow>用法: /bindcode use [绑定码]</yellow>"
+
+[bindcode.generate]
+no-user = "<red>当前没有已绑定的档案，无法生成绑定码。</red>"
+failed = "<red>生成绑定码失败，请稍后再试。</red>"
+
+[bindcode.existing]
+header = "<yellow>你已经有一个可用的绑定码，可直接让需要绑定到你档案的玩家使用：</yellow>"
+footer = "<gray>目标档案：<white><profile_name></white><gray>；对方在等待区输入 </gray><white>/bindcode use [绑定码]</white><gray> 即可绑定；该码只能使用一次，无需重新生成。</gray>"
+
+[bindcode.generated]
+header = "<yellow>绑定码已生成，请发送给需要绑定到你当前档案的玩家：</yellow>"
+hover-copy = "<green>点击复制绑定码</green>"
+footer = "<gray>目标档案：<white><profile_name></white><gray>；对方在等待区输入 </gray><white>/bindcode use [绑定码]</white><gray> 即可绑定；该码只能使用一次。</gray>"
+
+[bindcode.use]
+verify-first = "<red>请先完成当前认证流程，再使用绑定码。</red>"
+already-bound = "<yellow>你当前已经绑定正式档案，无需再次使用绑定码。</yellow>"
+no-credentials = "<red>当前没有可绑定的认证凭证。</red><yellow>请先完成当前渠道的认证（离线账号请使用 /login；正版或 Floodgate 验证会自动进行），再使用绑定码。</yellow>"
+empty = "<red>绑定码不能为空。</red>"
+invalid = "<red>绑定码不存在或已被使用，请向对方确认绑定码是否正确。</red>"
+expired = "<red>绑定码已过期，请重新获取。</red>"
+bind-failed = "<red>绑定失败，请稍后再试。</red>"
+bind-failed-with-reason = "<red>绑定失败：<reason></red>"
+consume-failed = "<red>绑定已写入，但销毁绑定码失败，请联系管理员。</red>"
+attach-failed = "<red>绑定码已使用，但档案加载失败，请联系管理员处理。</red>"
+attach-failed-with-reason = "<red>绑定码已使用，但档案加载失败：<reason></red>"
+success = "<green>绑定成功，已关联到档案 <white><profile_name></white><green>。</green><gray>正在进入服务器…</gray>"
+
+[bindcode.use.merge]
+same = "<yellow>当前档案已经是绑定码目标档案，无需合并。</yellow>"
+success = "<green>已合并当前档案，并切换到目标档案 <white><profile_name></white><green>。</green>"
+failed = "<red>合并当前档案到目标档案失败，请联系管理员。</red>"
+failed-with-reason = "<red>合并当前档案到目标档案失败：<reason></red>"
+
+[unbind]
+not-attached = "<red>当前没有已绑定的正式档案，无法解绑。</red>"
+no-credential = "<red>当前没有可解绑的渠道凭证。</red>"
+unsupported = "<red>当前渠道不支持解绑。</red>"
+failed = "<red>删除当前渠道绑定失败，请联系管理员。</red>"
+disconnected = "<red>当前登录渠道的绑定已删除，你已被断开连接。</red><gray>请重新登录后通过 </gray><white>/bindcode use [绑定码]</white><gray> 绑定到目标档案。</gray>"
+
+[hzl]
+reloaded = "<green>重载完成！</green>"
+config-regenerated = "<green>已重新生成 <count> 个配置文件（保留旧值、删除多余项、补齐缺失默认值）。</green>"
+reauth-start = "<yellow>开始重新认证...</yellow>"
+reauth-already-verified = "<yellow>当前会话已完成验证并 attach，无需重新认证；/hzl re 仅适用于等待区会话。</yellow>"
+auth-flow-unavailable = "<red>当前未启用可用的认证等待流程。</red>"
+
+[hzl.usage]
+reload = "<yellow>/hzl reload</yellow>"
+re = "<yellow>/hzl re</yellow>"
+bindcode-generate = "<yellow>/hzl bindcode generate</yellow>"
+bindcode-use = "<yellow>/hzl bindcode use [绑定码]</yellow>"
+uuid = "<yellow>/hzl uuid</yellow>"
+user = "<yellow>/hzl user | /hzl user list | /hzl user use [序号|名称|UUID]</yellow>"
+sync = "<yellow>/hzl sync [userUUID]</yellow>"
+
+[hzl.uuid]
+proxy-player = "<yellow>[ProxyPlayer] name=<name> uuid=<uuid></yellow>"
+session = "<yellow>[Session] name=<name> uuid=<uuid></yellow>"
+hyper-player = "<yellow>[HyperZonePlayer] verified=<verified> attachedUser=<attached_user> waitingArea=<waiting_area> registrationName=<registration_name> canCreateUser=<can_create_user> credentials=<credentials></yellow>"
+user = "<yellow>[User] id=<id> name=<name> uuid=<uuid></yellow>"
+user-null = "<yellow>[User] null</yellow>"
+
+[hzl.user]
+usage = "<yellow>用法: /hzl user | /hzl user list | /hzl user use [序号|名称|UUID]</yellow>"
+no-user = "<red>当前没有已 attach 的 HZL 档案，无法列出游戏内身份。</red>"
+empty = "<yellow>当前档案下还没有任何游戏内身份记录。</yellow>"
+list-header = "<green>档案 <white><user_uuid></white><green> 下共有 <white><count></white><green> 条游戏内身份：</green>"
+entry = "<gray>[<index>] <name> (<uuid>)</gray>"
+entry-active = "<green>[<index>] <name> (<uuid>) 当前活动</green>"
+not-found = "<red>未找到指定的游戏内身份：<target></red>"
+switched = "<green>已将活动游戏内身份切换为 <white><name></white><green> (<uuid>)。</green><gray>新的身份将在下次进入游戏区/重新登录时生效。</gray>"
+switch-failed = "<red>切换活动游戏内身份失败：<reason></red>"
+
+[hzl.sync]
+usage = "<yellow>用法: /hzl sync [userUUID]（控制台必须提供 userUUID）</yellow>"
+console-needs-id = "<red>控制台执行同步时必须提供 userUUID。</red>"
+no-user = "<red>当前没有已 attach 的 HZL 档案，无法同步。</red>"
+invalid-id = "<red>userUUID 格式无效：<user_uuid></red>"
+not-found = "<red>同步失败：未找到 User <user_uuid></red>"
+failed = "<red>同步失败：<reason></red>"
+result = "<green>同步完成：User <white><user_uuid></white><green>，扫描 <white><scanned></white><green> 条，新增 <white><added></white><green> 条，已存在 <white><existing></white><green> 条，冲突 <white><conflicts></white><green> 条。</green>"
+conflict = "<red>冲突：渠道 <channel>，名称 <name>，UUID <uuid>，原因：<reason></red>"
+
+[player]
+enter-waiting-area = "<yellow>你已进入<gold>认证等待区</gold>。</yellow><gray>这里是临时的登录验证空间，不会影响你的存档、背包和账号数据；验证通过后会自动把你送入服务器。</gray><newline/><gray>请按聊天栏提示完成验证。若提示档案冲突，可使用 </gray><white>/rename [新注册名]</white><gray> 或 </gray><white>/bindcode use [绑定码]</white><gray>；如想放弃登录，直接退出游戏即可。</gray>"
+leave-waiting-area = "<green>你已离开认证等待区。</green>"
+enter-game-area = "<green>你已进入游戏区，祝你游玩愉快！</green>"
+leave-game-area = "<yellow>你已离开游戏区。</yellow>"
+verified-unbound = "<yellow>认证已通过，但当前游戏名或账号身份与已有档案冲突，暂时无法自动创建新档案。</yellow><newline/><gray>请按顺序尝试：</gray><newline/><yellow>① 换一个新名字：</yellow><white>/rename [新注册名]</white><newline/><yellow>② 如果已有档案确实是你的：</yellow><gray>请在能登录该档案的账号上执行 </gray><white>/bindcode generate</white><gray> 获取绑定码，再回到这里输入 </gray><white>/bindcode use [绑定码]</white><gray>。</gray><newline/><gray>你仍会留在等待区，不会被踢出；改名或绑定成功后会自动进入服务器。</gray>"
+ingame-profile-conflict = "<yellow>认证已通过，但本次登录身份与已有游戏档案冲突：<reason></yellow><newline/><gray>如果已有档案确实是你的：请在能登录该档案的账号上执行 </gray><white>/bindcode generate</white><gray> 获取绑定码，再回到这里输入 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定。</gray><newline/><gray>如果该渠道账号已经绑定了错误档案，请联系管理员处理。</gray>"
+profile-conflict-self = "<red>当前已有同一档案的玩家在线或正在进入游戏区，系统暂时阻止你进入游戏区。</red><newline/><gray>如果你其实卡在档案创建流程：名称冲突请先使用 </gray><white>/rename [新注册名]</white><gray>；改名后仍提示身份冲突时，请使用 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定；若认为这是误判，请稍后重试或联系管理员。</gray>"
+profile-conflict-other = "<yellow>检测到同一档案在另一个会话尝试登入，系统已阻止该会话进入游戏区。</yellow><gray>如果这不是你本人操作，请留意账号安全或联系管理员。</gray>"
+plugin-conflict = "<red>登录失败：检测到插件冲突。请联系管理员处理。</red>"
+
+[backend-auth]
+no-auth-server = "<red>当前未配置可用的认证等待服务器。</red>"
+unknown-reason = "<red>未知原因</red>"
+auth-backend-connect-failed = "<red>连接认证等待服务器失败。</red>"
+bridge-disconnected = "<red>认证等待服务器已断开连接。</red>"
+misconfigured-disconnect = "<red>认证等待服务器未配置正确，请联系管理员。</red>"
+unavailable-disconnect = "<red>认证等待服务器不可用，请联系管理员。</red>"
+must-verify-before-transfer = "<yellow>请先完成认证，然后才能进入其他服务器。</yellow>"
+
+[backend-auth.enter-failed]
+exception = "<red>进入认证等待服务器失败：<reason></red>"
+reason = "<red>进入认证等待服务器失败：<reason></red>"
+
+[backend-auth.exit]
+no-target = "<yellow>当前没有可返回的目标服务器，无法退出认证等待区。</yellow>"
+server-missing = "<red>退出认证等待区后返回目标服务器失败：目标服务器 <white><server></white><red> 不存在。</red>"
+failure-exception = "<red>退出认证等待区后返回目标服务器失败：<reason></red>"
+failure-reason = "<red>退出认证等待区后返回目标服务器失败：<reason></red>"
+
+[backend-auth.verified]
+no-target = "<yellow>认证完成，但当前没有可自动返回的目标服务器。</yellow>"
+server-missing = "<red>认证完成后自动连接到目标服务器失败：目标服务器 <white><server></white><red> 不存在。</red>"
+failure-exception = "<red>认证完成后自动连接到目标服务器失败：<reason></red>"
+failure-reason = "<red>认证完成后自动连接到目标服务器失败：<reason></red>"
+
+[exit]
+still-in-waiting-area = "<yellow>你仍在认证等待区，完成验证后系统会自动带你进入游戏，无需手动退出。</yellow><gray>如果验证长时间没有进展，请重新连接后再试。</gray>"
+not-in-waiting-area = "<yellow>当前不在等待区，无需退出。</yellow>"
+attempted = "<green>已尝试退出认证等待区。</green>"
+
+[over]
+usage = "<yellow>用法: /over</yellow>"
+disabled = "<yellow>当前未开启慢测试模式，/over 不可用。</yellow>"
+not-in-waiting-area = "<red>只有仍在等待区的玩家才能执行 /over。</red>"
+failed = "<red>执行 /over 失败，请检查当前凭证/档案状态后重试。</red>"
+blocked-by-slow-test = "<yellow>当前已启用慢测试模式。</yellow><gray>外部模块直接调用 overVerify 已被忽略；请在核心等待区输入 </gray><white>/over</white><gray> 才会真正完成最终验证。</gray>"

@@ -37,12 +37,14 @@ data class VServerConfig(
     @Comment("config.vserver.remember-requested-server")
     val rememberRequestedServerDuringAuth: Boolean = true,
 
-    // 配置的登录服（backend / outpre 指向的那台）是否就是内置 limbo
+    // 配置的登录服（backend / outpre 指向的那台）是否就是 limbo（内置 NanoLimbo 或其他 limbo）
     @Comment("config.vserver.is-limbo-backend")
     val isLimboBackend: Boolean = true,
 
+    @Comment("config.vserver.backend")
     val backend: BackendConfig = BackendConfig(),
 
+    @Comment("config.vserver.outpre")
     val outpre: OutpreConfig = OutpreConfig()
 ) {
     @Suppress("ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD")
@@ -119,6 +121,10 @@ data class VServerConfig(
 
         fun resolveOutprePresentedPort(authAddress: InetSocketAddress): Int {
             return presentedPort.takeIf { it in 1..65535 } ?: authAddress.port
+        }
+
+        fun resolveOutprePresentedPlayerIp(realPlayerIp: String): String {
+            return presentedPlayerIp.trim().ifBlank { realPlayerIp }
         }
     }
 }

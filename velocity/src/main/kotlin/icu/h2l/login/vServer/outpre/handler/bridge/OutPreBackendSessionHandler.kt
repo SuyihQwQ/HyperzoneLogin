@@ -30,8 +30,12 @@ import com.velocitypowered.proxy.protocol.StateRegistry
 import com.velocitypowered.proxy.protocol.netty.MinecraftEncoder
 import com.velocitypowered.proxy.protocol.packet.*
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket
+import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperChatCommandManagerImpl
+import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.util.debugOutPreTrace
+import icu.h2l.login.util.resolveForwardedPlayerIp
+import icu.h2l.login.util.resolveRequestedForwardingVersionFromRequest
 import icu.h2l.login.vServer.outpre.OutPreBackendBridge
 import io.netty.buffer.ByteBuf
 import io.netty.buffer.Unpooled
@@ -70,7 +74,15 @@ class OutPreBackendBridgeSessionHandler(
     }
 
     private fun disconnect(reason: String?) {
-        bridge.player.disconnect(Component.text(reason ?: "Disconnected by backend"))
+        val disconnectMessage = if (reason != null) {
+            Component.text(reason)
+        } else {
+            HyperZoneLoginMain.getInstance().messageService.render(
+                bridge.player,
+                MessageKeys.BackendAuth.BRIDGE_DISCONNECTED,
+            )
+        }
+        bridge.player.disconnect(disconnectMessage)
         if (reason != null) {
 //            debug用
             if (reason.contains("Outdated client!")) {
@@ -98,13 +110,10 @@ class OutPreBackendBridgeSessionHandler(
 //        ) {
         if (packet.channel == PlayerDataForwarding.CHANNEL
         ) {
-            var requestedForwardingVersion = PlayerDataForwarding.MODERN_DEFAULT
-            if (packet.content().readableBytes() == 1) {
-                requestedForwardingVersion = packet.content().readByte().toInt()
-            }
+            val requestedForwardingVersion = resolveRequestedForwardingVersionFromRequest(packet.content())
             val forwardingData = PlayerDataForwarding.createForwardingData(
                 config.forwardingSecret,
-                bridge.player.remoteAddress.address.hostAddress,
+                resolveForwardedPlayerIp(bridge.player.remoteAddress.address.hostAddress),
                 bridge.player.protocolVersion,
                 bridge.player.gameProfile,
                 bridge.player.identifiedKey,

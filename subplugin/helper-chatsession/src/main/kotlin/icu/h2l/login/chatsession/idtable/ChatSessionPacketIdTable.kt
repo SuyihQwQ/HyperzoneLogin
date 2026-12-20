@@ -21,6 +21,7 @@
 
 package icu.h2l.login.chatsession.idtable
 
+import icu.h2l.api.config.HZLConfig
 import icu.h2l.api.log.warn
 import icu.h2l.api.util.ConfigLoader
 import icu.h2l.login.chatsession.ChatSessionDebug
@@ -35,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ── 三层来源，优先级从低到高 ─────────────────────────────────────────────
  * 1. **内置默认**：代码里的 [ChatSessionUpdatePacketIdResolver]，保证开箱即用、
  *    配置文件丢失也不影响功能；
- * 2. **配置文件**：数据目录下的 `helper-chatsession.conf`，服主可手工编辑或
+ * 2. **配置文件**：数据目录下的 `helper-chatsession.toml`，服主可手工编辑或
  *    提前登记未发布版本；
  * 3. **自学习缓存**：结构匹配命中、但 id 匹配落空时，把观测到的 (协议号, id)
  *    追加进配置文件。
@@ -56,7 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object ChatSessionPacketIdTable {
 
     /** 配置文件相对数据目录的路径。 */
-    private const val CONFIG_FILE_NAME = "helper-chatsession.conf"
+    private const val CONFIG_FILE_NAME = "helper-chatsession.toml"
 
     /** 写盘去抖延迟（毫秒）。 */
     private const val FLUSH_DEBOUNCE_MILLIS = 5_000L
@@ -70,9 +71,19 @@ object ChatSessionPacketIdTable {
 
     private val flushScheduled = AtomicBoolean(false)
 
+    /** 保护内存快照、索引与学习/重载的并发更新（多个 Netty event loop 可能同时观测）。 */
+    private val stateLock = Any()
+
+    /** 保护配置文件落盘，避免去抖写盘与卸载同步落盘互相覆盖。 */
+    private val ioLock = Any()
+
     /** 数据目录；未绑定时不做任何写盘。 */
     @Volatile
     private var dataDirectory: Path? = null
+
+    /** 注册到 [icu.h2l.api.config.HZLConfigRegistry] 的配置访问器。 */
+    @Volatile
+    private var configAccess: HZLConfig<ChatSessionPacketIdConfig>? = null
 
     /** 落盘配置快照；volatile 保证 event loop 读到的是完整对象。 */
     @Volatile
@@ -94,16 +105,38 @@ object ChatSessionPacketIdTable {
      *
      * 应在插件启动早期、任何后端连接建立之前调用。
      */
-    fun load(directory: Path) {
+    fun load(directory: Path): HZLConfig<ChatSessionPacketIdConfig> {
         dataDirectory = directory
+        reloadSnapshotFromDisk(directory)
+
+        // 注册 HZLConfig 访问器，使 /hzl reload 与 /hzl config regenerate 能刷新运行时快照。
+        val access = object : HZLConfig<ChatSessionPacketIdConfig>(
+            directory,
+            CONFIG_FILE_NAME,
+            { ChatSessionPacketIdConfig(packetIds = defaultEntries()) },
+        ) {
+            override fun reload() {
+                super.reload()
+                dataDirectory?.let(::reloadSnapshotFromDisk)
+            }
+        }
+        access.reload()
+        configAccess = access
+        return access
+    }
+
+    /**
+     * 从磁盘重新读取配置并刷新内存快照/索引。
+     *
+     * 首次创建或旧文件缺少表项时用内置默认表播种，保证服主拿到完整可编辑的表。
+     */
+    private fun reloadSnapshotFromDisk(directory: Path) {
         val loaded = runCatching {
             ConfigLoader.loadConfig<ChatSessionPacketIdConfig>(
                 dataDirectory = directory,
                 fileName = CONFIG_FILE_NAME,
                 defaultProvider = { ChatSessionPacketIdConfig(packetIds = defaultEntries()) },
                 postLoadHook = { _, current, firstCreation ->
-                    // 首次创建（或旧文件缺少表项）时用内置默认表播种，
-                    // 保证服主拿到的文件是一份可读可编辑的完整表，而非空表。
                     if (firstCreation || current.packetIds.isEmpty()) {
                         current.copy(packetIds = defaultEntries())
                     } else {
@@ -116,12 +149,14 @@ object ChatSessionPacketIdTable {
             warn { "[ChatSessionIdTable] 读取 $CONFIG_FILE_NAME 失败，回退到内置默认表：${throwable.message}" }
         }.getOrNull()
 
-        config = loaded ?: ChatSessionPacketIdConfig(packetIds = defaultEntries())
-        rebuildIndex()
+        synchronized(stateLock) {
+            config = loaded ?: ChatSessionPacketIdConfig(packetIds = defaultEntries())
+            rebuildIndex()
+        }
     }
 
     /**
-     * 是否启用 `CHAT_SESSION_UPDATE` 拦截（由 `helper-chatsession.conf` 的
+     * 是否启用 `CHAT_SESSION_UPDATE` 拦截（由 `helper-chatsession.toml` 的
      * `kill-chat-session` 控制）。
      *
      * 开关判断放在这里（注入后的实现里）而非注入时，从而 `/hzl reload` 后
@@ -130,7 +165,7 @@ object ChatSessionPacketIdTable {
     fun isKillEnabled(): Boolean = config.killChatSession
 
     /**
-     * 本拦截助手的 debug 日志开关（由 `helper-chatsession.conf` 的 `debug` 控制）。
+     * 本拦截助手的 debug 日志开关（由 `helper-chatsession.toml` 的 `debug` 控制）。
      */
     fun isDebugEnabled(): Boolean = config.debug
 
@@ -170,54 +205,61 @@ object ChatSessionPacketIdTable {
             return false
         }
 
-        val snapshot = config
-        if (!snapshot.autoLearn) {
-            return false
-        }
-
-        // 关键防污染判断：只有未来版本才记录。
-        if (protocol <= highestKnownProtocol) {
-            ChatSessionDebug.log {
-                "[ChatSessionIdTable] protocol=$protocol 已在已知区间内，判定为结构误判，" +
-                        "不写入 id=$packetId"
-            }
-            return false
-        }
-
-        val existing = snapshot.packetIds.firstOrNull { it.fromProtocol == protocol }
-        if (existing != null) {
-            if (existing.packetId == packetId) {
+        synchronized(stateLock) {
+            val snapshot = config
+            if (!snapshot.autoLearn) {
                 return false
             }
-            // 同一未来协议号观测到不同 id：保留首次学习结果，避免抖动。
-            ChatSessionDebug.log {
-                "[ChatSessionIdTable] protocol=$protocol 已登记 id=${existing.packetId}，" +
-                        "忽略冲突观测 id=$packetId"
-            }
-            return false
-        }
 
-        val updated = snapshot.copy(
-            packetIds = snapshot.packetIds + ChatSessionPacketIdConfig.PacketIdEntry(
-                fromProtocol = protocol,
-                packetId = packetId,
+            // 关键防污染判断：只有未来版本才记录。
+            if (protocol <= highestKnownProtocol) {
+                ChatSessionDebug.log {
+                    "[ChatSessionIdTable] protocol=$protocol 已在已知区间内，判定为结构误判，" +
+                            "不写入 id=$packetId"
+                }
+                return false
+            }
+
+            val existing = snapshot.packetIds.firstOrNull { it.fromProtocol == protocol }
+            if (existing != null) {
+                if (existing.packetId == packetId) {
+                    return false
+                }
+                // 同一未来协议号观测到不同 id：保留首次学习结果，避免抖动。
+                ChatSessionDebug.log {
+                    "[ChatSessionIdTable] protocol=$protocol 已登记 id=${existing.packetId}，" +
+                            "忽略冲突观测 id=$packetId"
+                }
+                return false
+            }
+
+            config = snapshot.copy(
+                packetIds = snapshot.packetIds + ChatSessionPacketIdConfig.PacketIdEntry(
+                    fromProtocol = protocol,
+                    packetId = packetId,
+                )
             )
-        )
-        config = updated
-        rebuildIndex()
+            rebuildIndex()
+        }
         scheduleFlush()
         return true
     }
 
-    /** 重新加载（供 `/hzl reload` 使用）。 */
+    /** 重新加载（供 `/hzl reload` / 手动刷新使用）。 */
     fun reload() {
-        dataDirectory?.let(::load)
+        val access = configAccess
+        if (access != null) {
+            access.reload()
+        } else {
+            dataDirectory?.let(::reloadSnapshotFromDisk)
+        }
     }
 
     /** 卸载时同步落盘一次，避免去抖窗口内的学习结果丢失。 */
     fun flushNow() {
         val directory = dataDirectory ?: return
-        runCatching { saveToDisk(directory, config) }
+        val snapshot = synchronized(stateLock) { config }
+        runCatching { saveToDisk(directory, snapshot) }
             .onFailure { throwable -> warn { "[ChatSessionIdTable] 落盘失败：${throwable.message}" } }
     }
 
@@ -249,7 +291,8 @@ object ChatSessionPacketIdTable {
                 Runnable {
                     flushScheduled.set(false)
                     val directory = dataDirectory ?: return@Runnable
-                    runCatching { saveToDisk(directory, config) }
+                    val snapshot = synchronized(stateLock) { config }
+                    runCatching { saveToDisk(directory, snapshot) }
                         .onFailure { throwable ->
                             warn { "[ChatSessionIdTable] 异步落盘失败：${throwable.message}" }
                         }
@@ -264,13 +307,15 @@ object ChatSessionPacketIdTable {
 
     /** 借助 ConfigLoader 的保存路径落盘（与本项目其他运行时配置写法一致）。 */
     private fun saveToDisk(directory: Path, snapshot: ChatSessionPacketIdConfig) {
-        ConfigLoader.loadConfig<ChatSessionPacketIdConfig>(
-            dataDirectory = directory,
-            fileName = CONFIG_FILE_NAME,
-            defaultProvider = { snapshot },
-            postLoadHook = { _, _, _ -> snapshot },
-            forceSaveHook = { _, _ -> true },
-        )
+        synchronized(ioLock) {
+            ConfigLoader.loadConfig<ChatSessionPacketIdConfig>(
+                dataDirectory = directory,
+                fileName = CONFIG_FILE_NAME,
+                defaultProvider = { snapshot },
+                postLoadHook = { _, _, _ -> snapshot },
+                forceSaveHook = { _, _ -> true },
+            )
+        }
     }
 
     /** `CHAT_SESSION_UPDATE` 首次出现的协议号（Minecraft 1.19.3）。 */
@@ -281,9 +326,12 @@ object ChatSessionPacketIdTable {
 
     /** 供测试使用：重置到未加载状态。 */
     internal fun resetForTest() {
-        dataDirectory = null
-        config = ChatSessionPacketIdConfig()
-        mergedEntries = defaultEntries()
-        highestKnownProtocol = defaultEntries().maxOfOrNull { it.fromProtocol } ?: 0
+        synchronized(stateLock) {
+            dataDirectory = null
+            configAccess = null
+            config = ChatSessionPacketIdConfig()
+            mergedEntries = defaultEntries()
+            highestKnownProtocol = defaultEntries().maxOfOrNull { it.fromProtocol } ?: 0
+        }
     }
 }

@@ -28,7 +28,7 @@ object SafeConfigLoader {
     fun load(dataDirectory: Path): SafeConfig {
         return ConfigLoader.loadConfig(
             dataDirectory = dataDirectory,
-            fileName = "safe.conf",
+            fileName = "safe.toml",
             defaultProvider = { SafeConfig() }
         )
     }

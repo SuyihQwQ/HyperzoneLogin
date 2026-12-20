@@ -172,7 +172,7 @@ body:
     id: config-snippets
     attributes:
       label: 相关配置片段
-      description: 请提供与问题直接相关的配置，例如 `database.conf`、`backend-server.conf`、`entry/*.conf`、`offlinematch.conf`、`profile-skin.conf`
+      description: 请提供与问题直接相关的配置（注意隐去密码/密钥），例如 `core.toml`、`safe.toml`、`auth-yggd/*.toml`、`profile-skin.toml`
       render: hocon
     validations:
       required: true

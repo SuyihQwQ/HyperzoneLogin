@@ -39,7 +39,6 @@ class BackendProfileLayerCompatListener {
     companion object {
         private const val EXPECTED_NAME_PREFIX = RemapUtils.EXPECTED_NAME_PREFIX
         private const val REMAP_PREFIX = RemapUtils.REMAP_PREFIX
-        const val PLUGIN_CONFLICT_MESSAGE = "登录失败：检测到插件冲突。"
     }
 
     @Subscribe

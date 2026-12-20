@@ -76,7 +76,9 @@ internal object OutPreInitialJoinSessionFactory {
             hyperPlayer = session.hyperPlayer,
             handler = session.handler,
             state = session.state,
-            shouldPublishAuthStartAfterJoin = false,
+            // 阻塞认证失败/超时回落等待区后，桥接进入认证服时应再派发一次认证，
+            // 让可在等待区接管的模块（如 Yggdrasil / 会话自动登录）有机会完成认证。
+            shouldPublishAuthStartAfterJoin = true,
         )
     }
 }

@@ -40,12 +40,16 @@ dependencies {
     testImplementation(libs.junitJupiter)
     testImplementation(project(":api"))
     testImplementation(libs.velocityApi)
+    testImplementation(libs.velocityProxy)
     testImplementation(libs.nettyAll)
     testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
     testImplementation(libs.configurateExtraKotlin)
     testImplementation(libs.exposedCore)
     testImplementation(libs.exposedJdbc)
+    testImplementation(libs.h2)
     testImplementation(libs.gson)
+    testImplementation("io.mockk:mockk:1.13.17")
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

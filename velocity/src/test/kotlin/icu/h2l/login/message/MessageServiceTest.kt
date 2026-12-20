@@ -21,8 +21,13 @@
 
 package icu.h2l.login.message
 
+import com.velocitypowered.api.proxy.Player
+import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.login.config.MessagesConfig
+import io.mockk.every
+import io.mockk.mockk
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -30,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Locale
 
 class MessageServiceTest {
     @TempDir
@@ -49,8 +55,8 @@ class MessageServiceTest {
 
         service.load(MessagesConfig())
 
-        assertTrue(Files.exists(tempDir.resolve("messages/en_us.conf")))
-        assertTrue(Files.exists(tempDir.resolve("messages/zh_cn.conf")))
+        assertTrue(Files.exists(tempDir.resolve("messages/en_us.toml")))
+        assertTrue(Files.exists(tempDir.resolve("messages/zh_cn.toml")))
     }
 
     @Test
@@ -59,8 +65,8 @@ class MessageServiceTest {
         service.load(MessagesConfig())
 
         Files.writeString(
-            tempDir.resolve("messages/zh_cn.conf"),
-            "common {}",
+            tempDir.resolve("messages/zh_cn.toml"),
+            "[common]\n",
             StandardCharsets.UTF_8
         )
 
@@ -69,6 +75,105 @@ class MessageServiceTest {
         assertEquals(
             "<red>This command can only be used by players.</red>",
             service.resolveTemplate("zh_cn", MessageKeys.Common.ONLY_PLAYER)
+        )
+    }
+
+
+    @Test
+    fun `migrates legacy message conf files`() {
+        val service = newService()
+        Files.createDirectories(tempDir.resolve("messages"))
+        Files.writeString(
+            tempDir.resolve("messages/zh_cn.conf"),
+            """
+            hzl {
+                command {
+                    test = "旧版文案 <name>"
+                }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+
+        service.load(MessagesConfig())
+
+        assertTrue(Files.exists(tempDir.resolve("messages/zh_cn.toml")))
+        assertTrue(Files.exists(tempDir.resolve("messages/zh_cn.conf.bak")))
+        assertEquals(
+            "旧版文案 <name>",
+            service.resolveTemplate("zh_cn", "hzl.command.test"),
+        )
+    }
+
+    @Test
+    fun `waiting area prompts explain safety and next steps in both locales`() {
+        val service = newService()
+        service.load(MessagesConfig())
+
+        for (locale in listOf("zh_cn", "en_us")) {
+            val enter = service.resolveTemplate(locale, MessageKeys.Player.ENTER_WAITING_AREA)
+            assertTrue(enter.contains("认证等待区") || enter.contains("authentication waiting area"), enter)
+            assertTrue(enter.contains("存档") || enter.contains("data"), enter)
+            assertTrue(enter.contains("/rename") && enter.contains("/bindcode use"), enter)
+
+            val unbound = service.resolveTemplate(locale, MessageKeys.Player.VERIFIED_UNBOUND)
+            assertTrue(
+                unbound.contains("/rename") &&
+                    unbound.contains("/bindcode generate") &&
+                    unbound.contains("/bindcode use"),
+                unbound,
+            )
+
+            val chat = service.resolveTemplate(locale, MessageKeys.Chat.MUST_VERIFY_BEFORE_CHAT)
+            assertTrue(chat.contains("认证等待区") || chat.contains("waiting area"), chat)
+
+            val exit = service.resolveTemplate(locale, MessageKeys.Exit.STILL_IN_WAITING_AREA)
+            assertTrue(exit.contains("无需") || exit.contains("no need"), exit)
+        }
+    }
+
+    @Test
+    fun `waiting area prompts render as valid MiniMessage`() {
+        val service = newService()
+        service.load(MessagesConfig())
+
+        service.render(MessageKeys.Player.ENTER_WAITING_AREA)
+        service.render(MessageKeys.Player.VERIFIED_UNBOUND)
+        service.render(MessageKeys.Player.INGAME_PROFILE_CONFLICT, HyperZoneMessagePlaceholder.text("reason", "test"))
+        service.render(MessageKeys.Player.PROFILE_CONFLICT_SELF)
+        service.render(MessageKeys.Player.PROFILE_CONFLICT_OTHER)
+        service.render(MessageKeys.Chat.MUST_VERIFY_BEFORE_CHAT)
+        service.render(MessageKeys.Chat.ONLY_ALLOWED_COMMANDS)
+        service.render(MessageKeys.BindCode.USE_NO_CREDENTIALS)
+        service.render(MessageKeys.BindCode.GENERATED_HEADER)
+        service.render(MessageKeys.BindCode.GENERATED_FOOTER, HyperZoneMessagePlaceholder.text("profile_name", "test"))
+        service.render(MessageKeys.BindCode.EXISTING_HEADER)
+        service.render(MessageKeys.BindCode.EXISTING_FOOTER, HyperZoneMessagePlaceholder.text("profile_name", "test"))
+        service.render(MessageKeys.Rename.CREATE_BLOCKED, HyperZoneMessagePlaceholder.text("reason", "test"))
+        service.render(MessageKeys.Rename.LINK_REQUIRED, HyperZoneMessagePlaceholder.text("reason", "test"))
+        service.render(MessageKeys.Exit.STILL_IN_WAITING_AREA)
+    }
+
+    @Test
+    fun `does not use velocity default en_us locale before client settings arrive`() {
+        val service = newService()
+        service.load(MessagesConfig())
+        val player = mockk<Player>(relaxed = true)
+        every { player.hasSentPlayerSettings() } returns false
+        every { player.getEffectiveLocale() } returns null
+        every { player.getPlayerSettings().getLocale() } returns Locale.US
+
+        val beforeSettings = PlainTextComponentSerializer.plainText()
+            .serialize(service.render(player, MessageKeys.Player.ENTER_WAITING_AREA))
+        assertTrue(beforeSettings.contains("认证等待区"), "should fall back to server default locale: $beforeSettings")
+
+        every { player.hasSentPlayerSettings() } returns true
+        every { player.getEffectiveLocale() } returns Locale.US
+        val afterSettings = PlainTextComponentSerializer.plainText()
+            .serialize(service.render(player, MessageKeys.Player.ENTER_WAITING_AREA))
+        assertTrue(
+            afterSettings.contains("authentication waiting area"),
+            "should honour client locale after settings arrive: $afterSettings",
         )
     }
 

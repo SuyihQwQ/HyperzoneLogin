@@ -33,6 +33,7 @@ dependencies {
     compileOnly(libs.configurateHocon)
 
     testImplementation(platform(libs.junitBom))
+    testImplementation(libs.tomlj)
     testImplementation(libs.junitJupiter)
     testImplementation(project(":api"))
     testImplementation(libs.velocityApi)

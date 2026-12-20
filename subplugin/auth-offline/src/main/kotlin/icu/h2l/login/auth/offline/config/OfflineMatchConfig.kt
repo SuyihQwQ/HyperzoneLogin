@@ -71,6 +71,8 @@ class OfflineMatchConfig {
 
     @ConfigSerializable
     class HostMatch {
+        // 视为离线连接的 Host 前缀（例如 offline、o-）
+        @Comment("config.offline.match.host.start")
         val start = listOf("offline", "o-")
     }
 }

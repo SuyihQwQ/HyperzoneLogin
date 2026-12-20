@@ -23,9 +23,17 @@ package icu.h2l.login.auth.online.req
 
 import icu.h2l.api.log.info
 import icu.h2l.login.auth.online.config.YggdrasilDebug
-import kotlinx.coroutines.*
+import icu.h2l.login.auth.online.record.YggdrasilFailureReason
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,9 +43,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class ConcurrentAuthenticationManager(
     private val authRequests: List<AuthenticationRequestEntry>,
-    private val globalTimeout: Duration = Duration.ofSeconds(30)
+    private val globalTimeout: Duration = Duration.ofSeconds(10)
 ) {
-    
+
     /**
      * 执行并发验证
      * @param username 玩家用户名
@@ -52,7 +60,7 @@ class ConcurrentAuthenticationManager(
     ): AuthenticationResult = coroutineScope {
         if (authRequests.isEmpty()) {
             return@coroutineScope AuthenticationResult.Failure(
-                reason = "未配置可用的认证条目"
+                reason = YggdrasilFailureReason.NoEntries
             )
         }
 
@@ -66,7 +74,7 @@ class ConcurrentAuthenticationManager(
 
         try {
             // 设置全局超时
-            withTimeout(globalTimeout.toMillis()) {
+            withTimeout(globalTimeout.toMillis().coerceAtLeast(1L)) {
                 // 为每个验证请求创建一个协程
                 val jobs = authRequests.map { authRequestEntry ->
                     async(Dispatchers.IO) {
@@ -79,10 +87,12 @@ class ConcurrentAuthenticationManager(
                         YggdrasilDebug.log { "条目 $entryId: 开始认证请求" }
                         val result = try {
                             authRequestEntry.request.authenticate(username, serverId, playerIp)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             YggdrasilDebug.log { "条目 $entryId: 发生异常 - ${e.message}" }
                             AuthenticationResult.Failure(
-                                reason = "发生异常: ${e.message}",
+                                reason = YggdrasilFailureReason.EntryException(entryId, e.message),
                                 statusCode = null
                             )
                         }
@@ -103,7 +113,7 @@ class ConcurrentAuthenticationManager(
                                 }
                             }
                             is AuthenticationResult.Failure -> {
-                                YggdrasilDebug.log { "条目 $entryId: 认证失败 - ${result.reason}" }
+                                YggdrasilDebug.log { "条目 $entryId: 认证失败 - ${result.reason.debugSummary()}" }
                                 mutex.withLock {
                                     failures.add(result)
                                 }
@@ -149,9 +159,10 @@ class ConcurrentAuthenticationManager(
 
         // 如果没有成功结果，返回综合的失败信息
         info { "玩家 $username 的所有认证条目均失败" }
+        val details = failures.joinToString("; ") { it.reason.debugSummary() }
         return@coroutineScope AuthenticationResult.Failure(
-            reason = "${authRequests.size} 个认证条目全部失败。" +
-                    "失败详情: ${failures.joinToString("; ") { "${it.statusCode ?: "无"}: ${it.reason}" }}"
+            reason = YggdrasilFailureReason.AllEntriesFailed(authRequests.size, details),
+            statusCode = failures.singleOrNull()?.statusCode
         )
     }
 }
@@ -161,7 +172,7 @@ class ConcurrentAuthenticationManager(
  */
 class ConcurrentAuthenticationManagerBuilder {
     private val authRequests = mutableListOf<AuthenticationRequestEntry>()
-    private var globalTimeout: Duration = Duration.ofSeconds(30)
+    private var globalTimeout: Duration = Duration.ofSeconds(10)
 
     fun addAuthRequest(entry: AuthenticationRequestEntry): ConcurrentAuthenticationManagerBuilder {
         authRequests.add(entry)

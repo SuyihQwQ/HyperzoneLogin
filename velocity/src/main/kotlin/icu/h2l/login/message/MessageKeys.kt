@@ -39,12 +39,14 @@ object MessageKeys {
         const val NOT_IN_WAITING_AREA = "rename.not-in-waiting-area"
         const val ALREADY_BOUND = "rename.already-bound"
         const val SAME_AS_CURRENT = "rename.same-as-current"
+        const val NO_CREDENTIALS = "rename.no-credentials"
         const val CREATE_BLOCKED = "rename.create-blocked"
         const val CONTEXT_CONFLICT = "rename.context-conflict"
         const val SUCCESS = "rename.success"
         const val REMEMBER_NAME = "rename.remember-name"
         const val LINK_REQUIRED = "rename.link-required"
         const val EVENT_FAILED = "rename.event-failed"
+        const val UNSUPPORTED = "rename.unsupported"
     }
 
     object BindCode {
@@ -62,6 +64,7 @@ object MessageKeys {
         const val USE_NO_CREDENTIALS = "bindcode.use.no-credentials"
         const val USE_EMPTY = "bindcode.use.empty"
         const val USE_INVALID = "bindcode.use.invalid"
+        const val USE_EXPIRED = "bindcode.use.expired"
         const val USE_BIND_FAILED = "bindcode.use.bind-failed"
         const val USE_BIND_FAILED_WITH_REASON = "bindcode.use.bind-failed-with-reason"
         const val USE_CONSUME_FAILED = "bindcode.use.consume-failed"
@@ -91,6 +94,7 @@ object MessageKeys {
         const val RELOADED = "hzl.reloaded"
         const val CONFIG_REGENERATED = "hzl.config-regenerated"
         const val REAUTH_START = "hzl.reauth-start"
+        const val REAUTH_ALREADY_VERIFIED = "hzl.reauth-already-verified"
         const val AUTH_FLOW_UNAVAILABLE = "hzl.auth-flow-unavailable"
         const val UUID_PROXY_PLAYER = "hzl.uuid.proxy-player"
         const val UUID_SESSION = "hzl.uuid.session"
@@ -107,6 +111,7 @@ object MessageKeys {
             const val ENTRY_ACTIVE = "hzl.user.entry-active"
             const val NOT_FOUND = "hzl.user.not-found"
             const val SWITCHED = "hzl.user.switched"
+            const val SWITCH_FAILED = "hzl.user.switch-failed"
         }
 
         object Sync {
@@ -130,6 +135,7 @@ object MessageKeys {
         const val INGAME_PROFILE_CONFLICT = "player.ingame-profile-conflict"
         const val PROFILE_CONFLICT_SELF = "player.profile-conflict-self"
         const val PROFILE_CONFLICT_OTHER = "player.profile-conflict-other"
+        const val PLUGIN_CONFLICT = "player.plugin-conflict"
     }
 
     object BackendAuth {
@@ -147,6 +153,9 @@ object MessageKeys {
         const val VERIFIED_SERVER_MISSING = "backend-auth.verified.server-missing"
         const val VERIFIED_FAILURE_EXCEPTION = "backend-auth.verified.failure-exception"
         const val VERIFIED_FAILURE_REASON = "backend-auth.verified.failure-reason"
+        const val UNKNOWN_REASON = "backend-auth.unknown-reason"
+        const val AUTH_BACKEND_CONNECT_FAILED = "backend-auth.auth-backend-connect-failed"
+        const val BRIDGE_DISCONNECTED = "backend-auth.bridge-disconnected"
     }
 
     object Exit {

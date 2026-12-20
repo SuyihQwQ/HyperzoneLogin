@@ -56,13 +56,13 @@ class HZLConfigTest {
     lateinit var tempDir: Path
 
     private fun newConfig(): HZLConfig<TestConfig> =
-        object : HZLConfig<TestConfig>(tempDir, "test.conf", { TestConfig() }) {}
+        object : HZLConfig<TestConfig>(tempDir, "test.toml", { TestConfig() }) {}
 
     @Test
     fun `reads values by comment id`() {
         ConfigLoader.loadConfig<TestConfig>(
             dataDirectory = tempDir,
-            fileName = "test.conf",
+            fileName = "test.toml",
             defaultProvider = { TestConfig() },
         )
         val config = newConfig()
@@ -77,7 +77,7 @@ class HZLConfigTest {
     fun `set writes value and refreshes cache`() {
         ConfigLoader.loadConfig<TestConfig>(
             dataDirectory = tempDir,
-            fileName = "test.conf",
+            fileName = "test.toml",
             defaultProvider = { TestConfig() },
         )
         val config = newConfig()
@@ -97,7 +97,7 @@ class HZLConfigTest {
     fun `reload reflects external file changes`() {
         ConfigLoader.loadConfig<TestConfig>(
             dataDirectory = tempDir,
-            fileName = "test.conf",
+            fileName = "test.toml",
             defaultProvider = { TestConfig() },
         )
         val config = newConfig()
@@ -113,7 +113,7 @@ class HZLConfigTest {
     fun `registry registers and retrieves by name`() {
         ConfigLoader.loadConfig<TestConfig>(
             dataDirectory = tempDir,
-            fileName = "test.conf",
+            fileName = "test.toml",
             defaultProvider = { TestConfig() },
         )
         val config = newConfig()
@@ -128,13 +128,13 @@ class HZLConfigTest {
     fun `regenerate keeps old values, drops extra keys, adds missing defaults`() {
         // 写入一份「旧版本」配置：缺少 bar、多出 obsolete 键。
         Files.writeString(
-            tempDir.resolve("test.conf"),
+            tempDir.resolve("test.toml"),
             """
-            foo="old-foo"
-            obsolete="remove-me"
-            nested {
-                value=7
-            }
+            foo = "old-foo"
+            obsolete = "remove-me"
+
+            [nested]
+            value = 7
             """.trimIndent(),
             StandardCharsets.UTF_8,
         )
@@ -149,7 +149,7 @@ class HZLConfigTest {
         // 缺失的默认值补齐
         assertEquals(true, config.get("test.bar"))
         // 多余键被删除
-        val fileText = Files.readString(tempDir.resolve("test.conf"))
+        val fileText = Files.readString(tempDir.resolve("test.toml"))
         assertFalse(fileText.contains("obsolete"), "多余键应被移除")
     }
 }

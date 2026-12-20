@@ -21,6 +21,7 @@
 
 package icu.h2l.login.auth.offline.mail
 
+import icu.h2l.login.auth.offline.OfflineAuthMessages
 import icu.h2l.login.auth.offline.config.OfflineAuthConfig
 import jakarta.mail.*
 import jakarta.mail.internet.InternetAddress
@@ -35,13 +36,13 @@ class JakartaMailOfflineAuthEmailSender(
 ) : OfflineAuthEmailSender {
     override fun sendRecoveryCode(message: OfflineAuthEmailSender.RecoveryCodeMailMessage): OfflineAuthEmailSender.DeliveryResult {
         if (config.host.isBlank()) {
-            return OfflineAuthEmailSender.DeliveryResult(false, "SMTP host 未配置")
+            return OfflineAuthEmailSender.DeliveryResult(false, OfflineAuthMessages.SMTP_HOST_MISSING)
         }
         if (config.fromAddress.isBlank()) {
-            return OfflineAuthEmailSender.DeliveryResult(false, "SMTP fromAddress 未配置")
+            return OfflineAuthEmailSender.DeliveryResult(false, OfflineAuthMessages.SMTP_FROM_MISSING)
         }
         if (config.auth && config.username.isBlank()) {
-            return OfflineAuthEmailSender.DeliveryResult(false, "SMTP username 未配置")
+            return OfflineAuthEmailSender.DeliveryResult(false, OfflineAuthMessages.SMTP_USERNAME_MISSING)
         }
 
         return runCatching {

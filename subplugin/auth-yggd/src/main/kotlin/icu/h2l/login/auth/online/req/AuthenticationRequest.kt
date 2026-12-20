@@ -30,7 +30,9 @@ data class AuthServerConfig(
     val url: String,
     val name: String,
     val connectTimeout: Duration = Duration.ofSeconds(5),
-    val readTimeout: Duration = Duration.ofSeconds(10)
+    val readTimeout: Duration = Duration.ofSeconds(10),
+    val retry: Int = 0,
+    val retryDelay: Duration = Duration.ZERO,
 )
 
 /**

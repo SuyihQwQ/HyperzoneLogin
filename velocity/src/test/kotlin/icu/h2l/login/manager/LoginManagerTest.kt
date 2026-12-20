@@ -36,6 +36,8 @@ import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.login.HyperZoneLoginMain
 import util.MockStaticUtil
 import icu.h2l.login.config.CoreConfig
+import icu.h2l.login.config.MessagesConfig
+import icu.h2l.login.message.MessageService
 import icu.h2l.login.player.VelocityHyperZonePlayer
 import io.mockk.every
 import io.mockk.mockk
@@ -58,12 +60,13 @@ class LoginManagerTest {
     @BeforeEach
     fun setUp() {
         MockStaticUtil.setCoreConfig(CoreConfig())
-        HyperZoneLoginMain(
+        val main = HyperZoneLoginMain(
             server = mockk<ProxyServer>(relaxed = true),
             logger = mockk<ComponentLogger>(relaxed = true),
             dataDirectory = Paths.get("build", "tmp", "login-manager-test"),
             plugin = mockk<HyperZoneApi>(relaxed = true),
         )
+        main.messageService = MessageService(main.dataDirectory, main.logger).also { it.load(MessagesConfig()) }
         mockkStatic("icu.h2l.api.player.VelocityPlayerExtensionsKt")
     }
 
@@ -324,6 +327,86 @@ class LoginManagerTest {
         assertEquals(userUUID, result?.id)
         verify(exactly = 0) { userService.createInGameProfile(any(), any()) }
         verify(exactly = 1) { userService.attachUser(hyperPlayer, userUUID) }
+    }
+
+    @Test
+    fun `unbound claim keeps submitted credential for later binding code use`() {
+        val eventManager = mockk<EventManager>()
+        val proxyServer = mockk<ProxyServer>()
+        val userService = mockk<HyperZoneUserService>()
+        val player = mockk<Player>(relaxed = true)
+        val hyperPlayer = mockk<VelocityHyperZonePlayer>(relaxed = true)
+        val channel = EmbeddedChannel()
+        val credential = mockk<HyperZoneCredential>(relaxed = true)
+        every { proxyServer.eventManager } returns eventManager
+        every { player.getChannel() } returns channel
+        every { hyperPlayer.getProxyPlayerOrNull() } returns player
+        every { hyperPlayer.hasAttachedUser() } returns false
+        every { credential.channelId } returns "test"
+        every { credential.getBoundUserUUID() } returns null
+        every { userService.getAttachedUser(hyperPlayer) } returns null
+        every { userService.resolveAuthenticatedUser(hyperPlayer) } returns null
+        every { eventManager.fire(any<Any>()) } answers {
+            val event = firstArg<Any>()
+            if (event is LoginHandleRequestEvent) {
+                event.claim("unbound") {
+                    CompletableFuture.completedFuture(LoginHandleResult.success(credential = credential))
+                }
+            }
+            CompletableFuture.completedFuture(event)
+        }
+
+        val manager = LoginManager(proxyServer, userService, timeoutMillis = 2000)
+        val resultFuture = manager.dispatch(player, hyperPlayer)
+        channel.runUntilComplete(resultFuture)
+        val result = resultFuture.join()
+
+        assertEquals(LoginManager.Status.ALL_FAILED, result.status)
+        assertEquals(listOf(credential), manager.getSubmittedCredentials(hyperPlayer))
+    }
+
+    @Test
+    fun `redispatched claim replaces existing same-channel credential`() {
+        val eventManager = mockk<EventManager>()
+        val proxyServer = mockk<ProxyServer>()
+        val userService = mockk<HyperZoneUserService>()
+        val player = mockk<Player>(relaxed = true)
+        val hyperPlayer = mockk<VelocityHyperZonePlayer>(relaxed = true)
+        val channel = EmbeddedChannel()
+        val firstCredential = mockk<HyperZoneCredential>(relaxed = true)
+        val secondCredential = mockk<HyperZoneCredential>(relaxed = true)
+        val attempt = AtomicBoolean(false)
+        every { proxyServer.eventManager } returns eventManager
+        every { player.getChannel() } returns channel
+        every { hyperPlayer.getProxyPlayerOrNull() } returns player
+        every { hyperPlayer.hasAttachedUser() } returns false
+        every { firstCredential.channelId } returns "test"
+        every { firstCredential.getBoundUserUUID() } returns null
+        every { secondCredential.channelId } returns "test"
+        every { secondCredential.getBoundUserUUID() } returns null
+        every { userService.getAttachedUser(hyperPlayer) } returns null
+        every { userService.resolveAuthenticatedUser(hyperPlayer) } returns null
+        every { eventManager.fire(any<Any>()) } answers {
+            val event = firstArg<Any>()
+            if (event is LoginHandleRequestEvent) {
+                val credential = if (attempt.compareAndSet(false, true)) firstCredential else secondCredential
+                event.claim("unbound") {
+                    CompletableFuture.completedFuture(LoginHandleResult.success(credential = credential))
+                }
+            }
+            CompletableFuture.completedFuture(event)
+        }
+
+        val manager = LoginManager(proxyServer, userService, timeoutMillis = 2000)
+        val firstFuture = manager.dispatch(player, hyperPlayer)
+        channel.runUntilComplete(firstFuture)
+        assertEquals(LoginManager.Status.ALL_FAILED, firstFuture.join().status)
+        assertEquals(listOf(firstCredential), manager.getSubmittedCredentials(hyperPlayer))
+
+        val secondFuture = manager.dispatch(player, hyperPlayer)
+        channel.runUntilComplete(secondFuture)
+        assertEquals(LoginManager.Status.ALL_FAILED, secondFuture.join().status)
+        assertEquals(listOf(secondCredential), manager.getSubmittedCredentials(hyperPlayer))
     }
 
     private fun EmbeddedChannel.runUntilComplete(future: CompletableFuture<*>) {

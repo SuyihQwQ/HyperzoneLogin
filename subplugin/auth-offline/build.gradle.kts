@@ -51,6 +51,7 @@ dependencies {
     testImplementation(libs.exposedJdbc)
     testImplementation(libs.h2)
     testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
     testImplementation(libs.configurateExtraKotlin)
     testImplementation(libs.googleAuth)
     testImplementation("io.mockk:mockk:1.13.17")

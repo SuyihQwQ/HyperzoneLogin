@@ -29,7 +29,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 |---|---|---|
 | 本地 / 离线账号 | `auth-offline` | 支持注册、登录、改密、注销、邮箱找回、短期 session 自动登录，以及可选 TOTP 二步验证 |
 | Yggdrasil 在线认证 | `auth-yggd` | 支持 Mojang 风格或兼容 Yggdrasil 的认证服务，并可配置多个 Entry |
-| Floodgate / Bedrock 认证 | `auth-floodgate` | 识别通过 Floodgate 接入的 Bedrock 玩家，并作为可信认证渠道接入统一流程 |
+| Floodgate / Bedrock 认证 | `auth-floodgate` | 识别通过 Floodgate 接入的 Bedrock 玩家，作为可信认证渠道接入统一流程，并把基岩版皮肤接入皮肤管线；配合 GeyserNetease 区分网易基岩版 |
 
 ## 其它可选模块
 
@@ -37,7 +37,8 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 |---|---|
 | `safe` | 连接限流、异常用户名检查、短时冷却等入口层安全防护 |
 | `data-merge` | 从 MinecraftLink / 旧 ML、AuthMe 等旧系统迁移数据 |
-| `profile-skin` | 处理皮肤提取、修复、缓存与最终档案皮肤应用 |
+| `profile-skin` | 处理皮肤提取、修复、缓存与最终档案皮肤应用（含 Floodgate/基岩版皮肤） |
+| `ipjoin-broadcast` | 玩家进入游戏区时查询 IP 归属地并连同登录方式向游戏区玩家广播（由原独立插件内置而来） |
 
 ## 文档入口
 
@@ -55,6 +56,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 - [`safe/README.md`](./subplugin/safe/README.md)
 - [`data-merge/README.md`](./subplugin/data-merge/README.md)
 - [`profile-skin/README.md`](./subplugin/profile-skin/README.md)
+- [`ipjoin-broadcast/README.md`](./subplugin/ipjoin-broadcast/README.md)
 
 ## 社区
 

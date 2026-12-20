@@ -99,16 +99,16 @@ class ChatSessionKillerPacketReplacer(
             }
 
             val view = ChatSessionPacketView.of(msg, player.protocolVersion)
-            if (view == null || !ChatSessionUpdatePacketMatchers.matches(view)) {
+            val result = view?.let(ChatSessionUpdatePacketMatchers::evaluate)
+            if (view == null || result == null || !result.matched) {
                 handleMissed(ctx, msg, promise)
                 return
             }
 
-            val hits = ChatSessionUpdatePacketMatchers.hitNames(view)
             ChatSessionDebug.log {
                 "[ChatSessionKiller] 丢弃 CHAT_SESSION_UPDATE player=${player.username} " +
                         "protocol=${player.protocolVersion} packetId=${view.packetId} " +
-                        "payloadLen=${view.payloadLength} matched=$hits"
+                        "payloadLen=${view.payloadLength} matched=${result.hits}"
             }
 
             retire()
@@ -177,7 +177,7 @@ class ChatSessionKillerPacketReplacer(
     /**
      * 判断指定后端 [ServerInfo] 是否属于「limbo 登录服」。
      *
-     * 通过 [HZLConfigRegistry] 读取核心 `core.conf` 的 limbo 配置（避免依赖核心类）：
+     * 通过 [HZLConfigRegistry] 读取核心 `core.toml` 的 limbo 配置（避免依赖核心类）：
      * - limbo 未启用（`config.vserver.is-limbo-backend` 非 true）→ false；
      * - 否则比对登录服逻辑名（outpre 用 auth-label，backend 用 fallback-auth-server）。
      */

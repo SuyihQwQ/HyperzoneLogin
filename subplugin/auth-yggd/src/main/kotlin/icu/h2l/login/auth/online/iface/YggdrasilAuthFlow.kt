@@ -42,5 +42,11 @@ interface YggdrasilAuthFlow {
 
     fun requestWaitingAreaAuth(player: Player, session: LoginHandleSession): CompletableFuture<LoginHandleResult>
 
+    /** 当前 channel 是否已有已完成的认证结果缓存。 */
+    fun hasPreparedAuthResult(channel: Channel): Boolean = false
+
+    /** 当前 channel 是否已有进行中的认证任务。 */
+    fun isAuthInFlight(channel: Channel): Boolean = false
+
     fun clearPlayerCacheOnDisconnect(player: Player)
 }

@@ -1,0 +1,6 @@
+[auth-floodgate]
+init-player-failed = "<red>Floodgate login failed: failed to initialize the login-session player.</red>"
+temporary-profile-failed = "<red>Floodgate login failed: failed to initialize the temporary profile.</red>"
+complete-failed = "<red>Floodgate login failed: an error occurred during authentication completion.</red>"
+binding-conflict = "<yellow>Floodgate authentication passed, but this Bedrock account is already bound to a different profile than the one owning your game identity.</yellow><newline/><gray>Automatic merging is disabled to protect existing profiles. Please contact an administrator.</gray>"
+generic-disconnect = "<red>Floodgate login failed.</red>"

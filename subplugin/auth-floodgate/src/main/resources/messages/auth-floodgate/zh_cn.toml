@@ -1,0 +1,6 @@
+[auth-floodgate]
+init-player-failed = "<red>Floodgate 登录失败：登录对象初始化失败。</red>"
+temporary-profile-failed = "<red>Floodgate 登录失败：临时档案初始化失败。</red>"
+complete-failed = "<red>Floodgate 登录失败：认证完成阶段出错。</red>"
+binding-conflict = "<yellow>Floodgate 认证已通过，但该基岩版账号已绑定的档案与当前游戏身份所属档案不一致。</yellow><newline/><gray>为避免自动合并档案，本次登录不会继续。请联系管理员处理。</gray>"
+generic-disconnect = "<red>Floodgate 登录失败。</red>"

@@ -39,6 +39,7 @@ dependencies {
     testImplementation(libs.velocityApi)
     testImplementation(libs.nettyAll)
     testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
     testImplementation(libs.configurateExtraKotlin)
     testRuntimeOnly(libs.junitPlatformLauncher)
 }

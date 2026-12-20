@@ -21,29 +21,50 @@
 
 package icu.h2l.login.auth.offline.service
 
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.util.IPropertiesHolder
 import icu.h2l.api.util.PropertiesHolder
+import icu.h2l.login.auth.offline.OfflineAuthMessages
 import icu.h2l.login.auth.offline.db.OfflineAuthRepository
 import icu.h2l.login.auth.offline.util.ExtraUuidUtils
 import java.util.*
+import java.util.concurrent.atomic.AtomicReference
 
 class OfflineHyperZoneCredential(
     private val repository: OfflineAuthRepository,
     private val pendingRegistrations: PendingOfflineRegistrationManager,
     private val registrationName: String,
     private val normalizedName: String,
-    private val knownUserUUID: UUID? = null,
+    knownUserUUID: UUID? = null,
     private val pendingRegistrationId: UUID? = null,
     private val passProfileCreateUuid: Boolean = false,
 ) : HyperZoneCredential, IPropertiesHolder by PropertiesHolder() {
+    /**
+     * 已确认的绑定结果。
+     *
+     * 对于待绑定凭证（[pendingRegistrationId] 非空），在完成 [bind] 之前不得按名称回查
+     * `offline_auth`，否则一旦存在同名记录（例如改名撞到已有账号），会误把他人 User 当作
+     * 本凭证的绑定目标。
+     */
+    private val boundUserUUID = AtomicReference(knownUserUUID)
+
     override val channelId: String = CHANNEL_ID
     override val credentialId: String = pendingRegistrationId?.toString() ?: normalizedName
+
+    override val loginMethod: HyperZoneLoginMethod = HyperZoneLoginMethod(
+        kind = HyperZoneLoginMethodKind.OFFLINE,
+    )
 
     override fun getRegistrationName(): String = registrationName
 
     override fun getBoundUserUUID(): UUID? {
-        return knownUserUUID ?: repository.getByName(effectiveNormalizedName())?.userUUID
+        boundUserUUID.get()?.let { return it }
+        if (pendingRegistrationId != null) {
+            return null
+        }
+        return repository.getByName(effectiveNormalizedName())?.userUUID
     }
 
     override fun getSuggestedGameUuid(): UUID? {
@@ -59,20 +80,20 @@ class OfflineHyperZoneCredential(
         val entry = repository.getByName(currentName)
         val currentUserUUID = entry?.userUUID
         if (currentUserUUID != null && currentUserUUID != userUUID) {
-            return "离线认证凭证 $currentName 已绑定到其他 User: $currentUserUUID"
+            return OfflineAuthMessages.bindingAlreadyBoundOtherUser(currentName, currentUserUUID)
         }
 
         val existingByProfile = repository.getByProfileId(userUUID)
         if (existingByProfile != null && !existingByProfile.name.equals(currentName, ignoreCase = true)) {
-            return "目标 User 已绑定其他离线认证记录: ${existingByProfile.name}"
+            return OfflineAuthMessages.bindingTargetHasOtherOffline(existingByProfile.name)
         }
 
         if (currentUserUUID == null && pendingRegistrationId != null && pendingRegistrations.get(pendingRegistrationId) == null) {
-            return "离线认证待绑定注册数据不存在或已失效，无法完成绑定"
+            return OfflineAuthMessages.BINDING_PENDING_MISSING
         }
 
         if (currentUserUUID == null && pendingRegistrationId == null) {
-            return "离线认证凭证缺少待绑定注册数据，无法完成绑定"
+            return OfflineAuthMessages.BINDING_PENDING_MISSING_CREDENTIAL
         }
 
         return null
@@ -82,6 +103,7 @@ class OfflineHyperZoneCredential(
         val currentUserUUID = getBoundUserUUID()
         if (currentUserUUID == userUUID) {
             pendingRegistrationId?.let(pendingRegistrations::remove)
+            boundUserUUID.set(userUUID)
             return true
         }
         if (currentUserUUID != null) {
@@ -98,11 +120,16 @@ class OfflineHyperZoneCredential(
             email = pendingRegistration.email
         )
         if (created) {
+            boundUserUUID.set(userUUID)
             return true
         }
 
         pendingRegistrations.put(pendingRegistration)
-        return repository.getByName(effectiveNormalizedName())?.userUUID == userUUID
+        if (repository.getByName(effectiveNormalizedName())?.userUUID == userUUID) {
+            boundUserUUID.set(userUUID)
+            return true
+        }
+        return false
     }
 
     /**
@@ -120,7 +147,7 @@ class OfflineHyperZoneCredential(
      * 旧凭证保持不变；调用方应先销毁旧凭证，再提交返回的新凭证。
      */
     fun withNewName(newName: String): OfflineHyperZoneCredential {
-        val newNormalizedName = newName.lowercase()
+        val newNormalizedName = newName.lowercase(Locale.ROOT)
         pendingRegistrationId?.let { id ->
             pendingRegistrations.rename(id, newNormalizedName)
         }
@@ -129,7 +156,7 @@ class OfflineHyperZoneCredential(
             pendingRegistrations = pendingRegistrations,
             registrationName = newName,
             normalizedName = newNormalizedName,
-            knownUserUUID = knownUserUUID,
+            knownUserUUID = boundUserUUID.get(),
             pendingRegistrationId = pendingRegistrationId,
             passProfileCreateUuid = passProfileCreateUuid,
         )

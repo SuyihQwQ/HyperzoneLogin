@@ -36,13 +36,12 @@ import icu.h2l.login.auth.offline.db.OfflineAuthRepository
 import icu.h2l.login.auth.offline.db.OfflineAuthTableManager
 import icu.h2l.login.auth.offline.listener.OfflinePreLoginListener
 import icu.h2l.login.auth.offline.listener.OfflineSessionAuthListener
-import icu.h2l.login.auth.offline.mail.JakartaMailOfflineAuthEmailSender
-import icu.h2l.login.auth.offline.mail.LoggingOfflineAuthEmailSender
 import icu.h2l.login.auth.offline.mail.OfflineAuthEmailSender
+import icu.h2l.login.auth.offline.mail.ReloadingOfflineAuthEmailSender
 import icu.h2l.login.auth.offline.service.OfflineAuthService
 import icu.h2l.login.auth.offline.service.PendingOfflineRegistrationManager
 import icu.h2l.login.auth.offline.totp.OfflineTotpAuthenticator
-import java.util.*
+import java.util.UUID
 
 class OfflineSubModule : HyperSubModule {
     lateinit var offlineAuthTableManager: OfflineAuthTableManager
@@ -74,24 +73,18 @@ class OfflineSubModule : HyperSubModule {
 
             override fun migrateUserBindings(sourceUserUUID: UUID, targetUserUUID: UUID) {
                 if (!offlineAuthRepository.migrateUserBindings(sourceUserUUID, targetUserUUID)) {
-                    throw IllegalStateException("离线认证绑定迁移失败")
+                    throw IllegalStateException(OfflineAuthMessages.MERGE_MIGRATE_FAILED)
                 }
             }
         })
-        val offlineAuthConfig = AuthOfflineConfigLoader.getConfig().main
         val logger = java.util.logging.Logger.getLogger("hzl-auth-offline")
-        val emailSender: OfflineAuthEmailSender = when (offlineAuthConfig.email.deliveryMode.uppercase(Locale.ROOT)) {
-            "SMTP" -> JakartaMailOfflineAuthEmailSender(
-                config = offlineAuthConfig.email.smtp,
-                serverName = offlineAuthConfig.email.smtp.serverName,
-                logger = logger
-            )
-
-            else -> LoggingOfflineAuthEmailSender(logger, offlineAuthConfig.email.deliveryMode.uppercase(Locale.ROOT))
-        }
+        val emailSender: OfflineAuthEmailSender = ReloadingOfflineAuthEmailSender(
+            logger = logger,
+            emailConfigProvider = { AuthOfflineConfigLoader.getConfig().main.email },
+        )
         val totpAuthenticator = OfflineTotpAuthenticator(
-            issuer = offlineAuthConfig.totp.issuer,
-            pendingExpireMinutes = offlineAuthConfig.totp.pendingExpireMinutes
+            issuerProvider = { AuthOfflineConfigLoader.getConfig().main.totp.issuer },
+            pendingExpireMinutesProvider = { AuthOfflineConfigLoader.getConfig().main.totp.pendingExpireMinutes },
         )
         val pendingRegistrations = PendingOfflineRegistrationManager()
         offlineAuthService = OfflineAuthService(

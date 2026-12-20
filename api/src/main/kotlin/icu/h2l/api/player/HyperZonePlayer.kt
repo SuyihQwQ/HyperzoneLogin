@@ -99,6 +99,34 @@ interface HyperZonePlayer {
         get() = null
 
     /**
+     * 当前等待区会话在“若要新建 User”时应使用的待建档注册名。
+     *
+     * 默认取最近提交凭证的注册名；`/rename` 可在等待区中显式修改该临时状态。
+     * 它不是已 attach User 的正式名称，禁止在 attach 之后作为游戏区改名入口。
+     */
+    val registrationName: String?
+        get() = submittedCredential?.getRegistrationName()
+
+    /**
+     * 修改当前等待区会话的待建档注册名（仅核心 `/rename` 流程调用）。
+     *
+     * 该操作只影响本次登录会话的临时待建档状态，
+     * 不修改任何已落库的 User、InGameProfile 或渠道绑定关系。
+     */
+    fun applyRegistrationName(registrationName: String) {
+        // 默认无操作；真实运行时（Velocity）会缓存该临时注册名。
+    }
+
+    /**
+     * 清除当前会话的待建档注册名覆盖，回退到最近提交凭证提供的注册名。
+     *
+     * 仅核心 `/rename` 在事件失败回滚时调用。
+     */
+    fun clearRegistrationName() {
+        // 默认无操作；真实运行时（Velocity）会清除临时注册名覆盖。
+    }
+
+    /**
      * 当前登录会话已 attach 的 HZL User 对象。
      *
      * 由核心在 attach 时写入；模块不得直接修改。
@@ -132,6 +160,25 @@ interface HyperZonePlayer {
      */
     val authChannelId: String?
         get() = null
+
+    /**
+     * 本次登录使用的登录方式描述（供进服广播等展示场景使用）。
+     *
+     * 优先返回运行时覆盖值（例如协作插件在登录后补充的客户端类型），
+     * 否则取最近提交凭证提供的登录方式；凭证提交前/清理后返回 null。
+     */
+    val loginMethod: HyperZoneLoginMethod?
+        get() = submittedCredential?.loginMethod
+
+    /**
+     * 更新/覆盖当前会话的登录方式描述。
+     *
+     * 用于协作插件在登录完成后补充更精确的信息（例如区分国际/网易基岩版）。
+     * 默认无操作；真实运行时（Velocity）会缓存该展示覆盖值，并在凭证清理/断线时清除。
+     */
+    fun updateLoginMethod(method: HyperZoneLoginMethod) {
+        // 默认无操作；真实运行时（Velocity）会缓存该展示覆盖值。
+    }
 
     /**
      * 当前连接在预登录阶段最终判定出的在线模式。
@@ -182,7 +229,11 @@ interface HyperZonePlayer {
     /**
      * 将玩家重新置为未验证状态。
      *
+     * 核心会清除本次会话已提交的认证凭证、解除已 attach 的 User 会话缓存并重置就绪临时状态；
      * 主要用于主动登出、敏感操作后重新鉴权等场景。
+     *
+     * 注意：调用后玩家不再满足“已 attach”条件，调用方必须立即把玩家断开或送回等待区，
+     * 不能让其继续以未验证状态停留在游戏区。
      */
     fun resetVerify() {
         HyperZoneCredentialFlowProvider.getOrNull()?.resetVerify(this)

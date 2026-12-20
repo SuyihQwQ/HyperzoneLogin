@@ -21,6 +21,7 @@
 
 package icu.h2l.api.util
 
+import icu.h2l.api.log.info
 import icu.h2l.api.log.warn
 import org.spongepowered.configurate.CommentedConfigurationNode
 import org.spongepowered.configurate.ConfigurationNode
@@ -30,18 +31,48 @@ import org.spongepowered.configurate.kotlin.dataClassFieldDiscoverer
 import org.spongepowered.configurate.objectmapping.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
-
-
+/**
+ * 统一配置加载器（TOML）。
+ *
+ * 负责：
+ * - 使用 [TomlNodeCodec] 读写 `.toml` 配置；
+ * - 自动把旧版 `.conf`（HOCON）配置迁移为 `.toml` 并备份旧文件；
+ * - 首次创建/重新生成时写入默认值与注释翻译；
+ * - 检测配置文件与当前 schema 的缺失/多余键并告警。
+ *
+ * 配置模型仍使用 Configurate 的 `@ConfigSerializable` 与 `@Comment`，业务代码只需通过
+ * Comment id 读取配置，不直接依赖 TOML 库。
+ */
 object ConfigLoader {
+    /** 配置文件头注释（生成配置时写入）。 */
+    @PublishedApi
+    internal val DEFAULT_CONFIG_HEADER = listOf(
+        "HyperZoneLogin 配置文件（TOML） / Configuration file (TOML)",
+        "修改后可使用 /hzl reload 重载支持热重载的配置；部分配置需要重启生效。",
+        "Use /hzl reload to apply supported changes; some settings require a restart.",
+        "已注册配置可用 /hzl config regenerate 修复缺失/多余键并刷新注释；",
+        "未注册的模块配置可删除同名 .toml 后重启重新生成。",
+        "Registered configs can be repaired with /hzl config regenerate;",
+        "delete an unregistered module .toml and restart to regenerate it.",
+    )
+
+    private val objectMapperFactory by lazy {
+        ObjectMapper.factoryBuilder()
+            .addDiscoverer(dataClassFieldDiscoverer())
+            .build()
+    }
+
     /**
-     * Unified HOCON configuration loader.
-     * @param dataDirectory The directory containing the configuration file
-     * @param fileName The name of the configuration file (e.g., "remap.conf")
-     * @param nodePath The path within the configuration file. Use an array of keys for nested structures.
-     * @param defaultProvider Provides the default config object if reading fails or file empty
-     * @param postLoadHook A hook that gets invoked immediately after loading/getting the config. Returning a non-null instance overrides the default/loaded result.
-     * @param forceSaveHook Whether to save the file back, usually true if first creation, but can be customized
+     * 加载（或首次生成）TOML 配置文件。
+     *
+     * @param dataDirectory 数据目录
+     * @param fileName 配置文件名（如 `"core.toml"`）
+     * @param nodePath 配置文件内的子节点路径；默认根节点
+     * @param defaultProvider 默认配置对象
+     * @param postLoadHook 加载完成后的回调，可修改/替换配置对象
+     * @param forceSaveHook 是否写回文件；默认仅首次创建/迁移时写回
      */
     inline fun <reified T : Any> loadConfig(
         dataDirectory: Path,
@@ -52,88 +83,149 @@ object ConfigLoader {
         noinline forceSaveHook: ((ConfigurationNode, Boolean) -> Boolean) = { _, firstCreation -> firstCreation }
     ): T {
         val path = dataDirectory.resolve(fileName)
+        val migrated = migrateLegacyConfIfNeeded(path)
         val fileNotExists = Files.notExists(path)
-        val loader = buildLoader(path)
-        val node = loader.load()
+        val node = if (fileNotExists) newNode() else readNode(path)
         val targetNode = if (nodePath.isEmpty()) node else node.node(*nodePath)
 
-        val firstCreation = fileNotExists || targetNode.virtual()
+        val firstCreation = fileNotExists || migrated || targetNode.virtual()
+
+        // schema 比对必须在反序列化之前：ObjectMapper 在 copyDefaults=true 时可能向节点补入默认值。
+        warnSchemaMismatch(fileName, targetNode, nodePath, defaultProvider)
 
         val loaded = runCatching { targetNode.get(T::class.java) }.getOrNull() ?: defaultProvider()
-
-        // Detect schema mismatch: compare actual file keys with expected keys from a freshly serialised default instance
-        if (!targetNode.virtual() && targetNode.isMap) {
-            runCatching {
-                // 期望的 schema 树：序列化默认对象（含默认值字段）
-                val expectedNode = loader.createNode()
-                expectedNode.set(T::class.java, defaultProvider())
-
-                // 文件里实际存在的树：重新加载原始文件，且不拷贝默认值，避免缺失键被默认值掩盖
-                val rawNode = buildLoader(path, copyDefaults = false).load()
-                val actualNode = if (nodePath.isEmpty()) rawNode else rawNode.node(*nodePath)
-
-                val missingKeys = mutableListOf<String>()
-                val extraKeys = mutableListOf<String>()
-                collectSchemaMismatch(expectedNode, actualNode, "", missingKeys, extraKeys)
-
-                if (extraKeys.isNotEmpty() || missingKeys.isNotEmpty()) {
-                    warn {
-                        buildString {
-                            append("[ConfigLoader] 检测到 \"$fileName\" 与当前版本 schema 不一致")
-                            if (nodePath.isNotEmpty()) append(" (node: ${nodePath.joinToString(".")})")
-                            append("。请运行 /hzl config regenerate 一键修复")
-                            append("（保留旧值、删除多余项、补齐缺失默认值）。")
-                            if (extraKeys.isNotEmpty()) append(" 多余键: $extraKeys.")
-                            if (missingKeys.isNotEmpty()) append(" 缺失键: $missingKeys.")
-                        }
-                    }
-                }
-            }
-        }
 
         val finalConfig = postLoadHook?.invoke(targetNode, loaded, firstCreation) ?: loaded
         val shouldSave = forceSaveHook(targetNode, firstCreation)
 
         if (shouldSave) {
             targetNode.set(finalConfig)
-            val commentedNode = node as? CommentedConfigurationNode
-            if (commentedNode != null) {
-                ConfigCommentTranslatorProvider.getOrNull()?.let { translator ->
-                    translateNodeComments(commentedNode, translator)
-                }
-            }
-            loader.save(node)
+            translateNodeComments(node, ConfigCommentTranslatorProvider.getOrNull())
+            writeNode(path, node)
         }
         return finalConfig
     }
 
-    /**
-     * 根据 [path] 构建 HOCON 的 ConfigurationLoader。
-     *
-     * 注册 Kotlin data-class 字段发现器，确保 ObjectMapper 正常工作。
-     *
-     * @param copyDefaults 序列化时是否把默认值写回节点；schema 比对等场景需要关掉它以读取文件真实键。
-     */
-    @PublishedApi
-    internal fun buildLoader(
-        path: Path,
-        copyDefaults: Boolean = true,
-    ): org.spongepowered.configurate.loader.AbstractConfigurationLoader<*> {
-        val objectMapperFactory = ObjectMapper.factoryBuilder()
-            .addDiscoverer(dataClassFieldDiscoverer())
-            .build()
+    /** 创建一个带默认 ObjectMapper 序列化器的空 Configurate 节点。 */
+    fun newNode(copyDefaults: Boolean = true): CommentedConfigurationNode {
+        return CommentedConfigurationNode.root(defaultOptions(copyDefaults))
+    }
 
-        return HoconConfigurationLoader.builder()
-            .defaultOptions { opts: ConfigurationOptions ->
-                opts.shouldCopyDefaults(copyDefaults)
-                    .serializers { s -> s.registerAnnotatedObjects(objectMapperFactory) }
+    /**
+     * 读取 TOML 节点；若 `.toml` 不存在但同名 `.conf` 存在，会先自动迁移。
+     */
+    fun readNode(path: Path, copyDefaults: Boolean = true): CommentedConfigurationNode {
+        migrateLegacyConfIfNeeded(path)
+        if (Files.notExists(path) || Files.size(path) == 0L) {
+            return newNode(copyDefaults)
+        }
+        return TomlNodeCodec.read(path, defaultOptions(copyDefaults))
+    }
+
+    /**
+     * 写入 TOML 节点。
+     *
+     * @param header 文件头注释行；默认写入通用配置文件头
+     */
+    fun writeNode(
+        path: Path,
+        node: CommentedConfigurationNode,
+        header: List<String> = DEFAULT_CONFIG_HEADER,
+    ) {
+        TomlNodeCodec.write(path, node, header)
+    }
+
+    /**
+     * 若 [tomlPath] 不存在但同名 `.conf` 存在，则将旧 HOCON 配置迁移为 TOML，
+     * 并把旧文件重命名为 `.conf.bak`。
+     *
+     * @return 是否执行了迁移
+     */
+    fun migrateLegacyConfIfNeeded(
+        tomlPath: Path,
+        header: List<String> = emptyList(),
+    ): Boolean {
+        if (Files.exists(tomlPath)) return false
+        val legacyPath = legacyConfPath(tomlPath)
+        if (!Files.isRegularFile(legacyPath)) return false
+
+        return runCatching {
+            val legacyNode = HoconConfigurationLoader.builder()
+                .path(legacyPath)
+                .build()
+                .load() as CommentedConfigurationNode
+            TomlNodeCodec.write(tomlPath, legacyNode, header)
+            val backupPath = legacyPath.resolveSibling(legacyPath.fileName.toString() + ".bak")
+            Files.move(legacyPath, backupPath, StandardCopyOption.REPLACE_EXISTING)
+            info {
+                "[ConfigLoader] 已将旧版 HOCON 配置迁移为 TOML：${tomlPath.fileName} " +
+                    "（旧文件已备份为 ${backupPath.fileName}）"
             }
-            .path(path)
-            .build()
+            true
+        }.onFailure { throwable ->
+            warn {
+                "[ConfigLoader] 迁移旧版配置失败：$legacyPath -> $tomlPath（${throwable.message}）；" +
+                    "将按新配置处理"
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun legacyConfPath(tomlPath: Path): Path {
+        val name = tomlPath.fileName.toString()
+        val legacyName = if (name.endsWith(".toml")) {
+            name.removeSuffix(".toml") + ".conf"
+        } else {
+            "$name.conf"
+        }
+        return tomlPath.resolveSibling(legacyName)
     }
 
     @PublishedApi
-    internal fun translateNodeComments(node: CommentedConfigurationNode, translator: ConfigCommentTranslator) {
+    internal inline fun <reified T : Any> warnSchemaMismatch(
+        fileName: String,
+        targetNode: ConfigurationNode,
+        nodePath: Array<String>,
+        defaultProvider: () -> T,
+    ) {
+        if (targetNode.virtual() || !targetNode.isMap) return
+        runCatching {
+            val expectedNode = newNode()
+            expectedNode.set(T::class.java, defaultProvider())
+
+            val missingKeys = mutableListOf<String>()
+            val extraKeys = mutableListOf<String>()
+            collectSchemaMismatch(expectedNode, targetNode, "", missingKeys, extraKeys)
+
+            if (extraKeys.isNotEmpty() || missingKeys.isNotEmpty()) {
+                warn {
+                    buildString {
+                        append("[ConfigLoader] 检测到 \"$fileName\" 与当前版本 schema 不一致")
+                        if (nodePath.isNotEmpty()) append(" (node: ${nodePath.joinToString(".")})")
+                        append("。请运行 /hzl config regenerate 一键修复")
+                        append("（保留旧值、删除多余项、补齐缺失默认值）。")
+                        if (extraKeys.isNotEmpty()) append(" 多余键: $extraKeys.")
+                        if (missingKeys.isNotEmpty()) append(" 缺失键: $missingKeys.")
+                    }
+                }
+            }
+        }.onFailure { throwable ->
+            warn { "[ConfigLoader] 检查 \"$fileName\" schema 失败：${throwable.message}" }
+        }
+    }
+
+    @PublishedApi
+    internal fun defaultOptions(copyDefaults: Boolean = true): ConfigurationOptions {
+        return ConfigurationOptions.defaults()
+            .shouldCopyDefaults(copyDefaults)
+            .serializers { serializers -> serializers.registerAnnotatedObjects(objectMapperFactory) }
+    }
+
+    @PublishedApi
+    internal fun translateNodeComments(
+        node: CommentedConfigurationNode,
+        translator: ConfigCommentTranslator?,
+    ) {
+        if (translator == null) return
         val comment = node.comment()
         if (comment != null) {
             val translated = translator.translate(comment.trim())

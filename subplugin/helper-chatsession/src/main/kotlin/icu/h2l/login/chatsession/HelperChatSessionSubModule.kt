@@ -24,12 +24,10 @@ package icu.h2l.login.chatsession
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
 import icu.h2l.api.HyperZoneApi
-import icu.h2l.api.config.HZLConfig
 import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
-import icu.h2l.login.chatsession.idtable.ChatSessionPacketIdConfig
 import icu.h2l.login.chatsession.idtable.ChatSessionPacketIdTable
 import icu.h2l.login.chatsession.net.ChatSessionKillerPacketReplacer
 
@@ -37,7 +35,7 @@ import icu.h2l.login.chatsession.net.ChatSessionKillerPacketReplacer
  * `CHAT_SESSION_UPDATE` 拦截助手（helper-chatsession）模块接入点。
  *
  * 通过 [HyperZoneApi.net] 暴露的后端 channel handler 注册器，把拦截 handler 挂到
- * 每条新建后端连接上。开关与 id 表都读本模块自己的 `helper-chatsession.conf`。
+ * 每条新建后端连接上。开关与 id 表都读本模块自己的 `helper-chatsession.toml`。
  */
 class HelperChatSessionSubModule : HyperSubModule {
 
@@ -46,14 +44,9 @@ class HelperChatSessionSubModule : HyperSubModule {
         val dataDirectory = api.dataDirectory
 
         HyperZoneModuleMessageResources.copyBundledLocales(dataDirectory, "helper-chatsession", javaClass.classLoader)
-        ChatSessionPacketIdTable.load(dataDirectory)
-
-        // 注册跨模块配置访问，供其他模块通过 Comment id 读取本模块开关。
-        val configAccess = object : HZLConfig<ChatSessionPacketIdConfig>(
-            dataDirectory, "helper-chatsession.conf", { ChatSessionPacketIdConfig() }
-        ) {}
+        // 加载 id 表并取得配置访问器；/hzl reload 时由注册表调用 reload() 刷新内存快照。
+        val configAccess = ChatSessionPacketIdTable.load(dataDirectory)
         HZLConfigRegistry.register("helper-chatsession", configAccess)
-        configAccess.reload()
 
         api.net.backendChannelHandlers.register("h2l_chat_session_killer") { channel ->
             ChatSessionKillerPacketReplacer(channel, api.hyperZonePlayers)

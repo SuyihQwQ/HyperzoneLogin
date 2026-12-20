@@ -21,15 +21,17 @@
 
 package icu.h2l.login.auth.floodgate.service
 
+import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.db.InGameProfileCandidate
-import icu.h2l.login.auth.floodgate.config.FloodgateDebug
+import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.login.auth.floodgate.FloodgateMessages
 import icu.h2l.login.auth.floodgate.config.FloodgateAuthConfig
 import icu.h2l.login.auth.floodgate.credential.FloodgateHyperZoneCredential
 import icu.h2l.login.auth.floodgate.db.FloodgateAuthRepository
+import icu.h2l.login.auth.floodgate.config.FloodgateDebug
 import io.netty.channel.Channel
 import net.kyori.adventure.text.Component
 import java.util.*
@@ -40,13 +42,16 @@ class FloodgateAuthService(
     private val sessionHolder: FloodgateSessionHolder,
     private val repository: FloodgateAuthRepository,
     private val config: FloodgateAuthConfig = FloodgateAuthConfig(),
-    private val userService: HyperZoneUserService = HyperZoneUserServiceProvider.get()
+    private val userService: HyperZoneUserService = HyperZoneUserServiceProvider.get(),
+    private val configProvider: () -> FloodgateAuthConfig = { config },
 ) {
     private val logger = java.util.logging.Logger.getLogger("hzl-auth-floodgate")
 
     private fun trace(message: String) {
         FloodgateDebug.log(message)
     }
+
+    private fun currentConfig(): FloodgateAuthConfig = configProvider()
 
     sealed interface VerifyResult {
         data object NotFloodgate : VerifyResult
@@ -65,7 +70,10 @@ class FloodgateAuthService(
 
     /**
      * Floodgate 会跳过 HZL 自订的 OpenPreLogin/OpenStartAuth 事件，
-     * 因此这里只负责：识别 Floodgate、创建登录期玩家对象、记录会话。
+     * 因此这里负责：识别 Floodgate、创建登录期玩家对象、记录会话。
+     *
+     * 登录期玩家对象必须在此创建，否则后续 `LoginHandleRequestEvent`、
+     * `UnAttachedPlayerListener` 与 `/rename`、`/bindcode` 都拿不到会话上下文。
      */
     fun acceptInitialProfile(channel: Channel, userName: String, userUUID: UUID, xuid: Long): VerifyResult {
         trace(
@@ -82,12 +90,28 @@ class FloodgateAuthService(
         )
 
         sessionHolder.remember(channel, normalizedUserName, userUUID, xuid)
-        trace("acceptInitialProfile session remembered channel=$channel normalizedName=$normalizedUserName userUUID=$userUUID xuid=$xuid")
+        val loginPlayer = ensureLoginPlayer(channel, normalizedUserName, userUUID)
+        if (loginPlayer == null) {
+            sessionHolder.remove(channel)
+            trace(
+                "acceptInitialProfile failed to initialize login player channel=$channel normalizedName=$normalizedUserName userUUID=$userUUID"
+            )
+            return VerifyResult.Failed(FloodgateMessages.initPlayerFailed())
+        }
+        trace(
+            "acceptInitialProfile session remembered channel=$channel normalizedName=$normalizedUserName userUUID=$userUUID xuid=$xuid loginPlayer=${loginPlayer.logLabel}"
+        )
 
         return VerifyResult.Accepted
     }
 
-    fun complete(channel: Channel, playerName: String): CompleteResult {
+    /**
+     * 完成 Floodgate 可信认证：解析/显式创建档案、写入渠道绑定并返回凭证。
+     *
+     * 登录流程绝不静默合并两个已有 User；绑定冲突时返回明确提示，
+     * 由玩家显式使用 `/bindcode` 或联系管理员处理。
+     */
+    fun complete(channel: Channel, player: Player, playerName: String): CompleteResult {
         val rawSession = sessionHolder.get(channel)
         trace(
             "complete start channel=$channel player=$playerName sessionPresent=${rawSession != null}"
@@ -97,6 +121,7 @@ class FloodgateAuthService(
             return CompleteResult(handled = false, passed = false)
         }
 
+        val cfg = currentConfig()
         val userName = rawSession.userName
         val userUUID = rawSession.userUUID
         val xuid = rawSession.xuid
@@ -105,33 +130,84 @@ class FloodgateAuthService(
             "complete identity channel=$channel name=$userName userUUID=$userUUID xuid=$xuid"
         )
 
-        val suggestedProfileCreateUuid = resolveProfileUuid(userUUID)
+        val loginPlayer = ensureLoginPlayer(channel, userName, userUUID)
+        if (loginPlayer == null) {
+            trace("complete failed channel=$channel player=$playerName: login player unavailable")
+            return CompleteResult(
+                handled = true,
+                passed = false,
+                disconnectOnFailure = true,
+                userMessage = FloodgateMessages.initPlayerFailed()
+            )
+        }
+
+        val suggestedProfileCreateUuid = resolveProfileUuid(cfg, userUUID)
+        // 允许等待区会话通过 /rename 覆盖待建档注册名；未改名时回退到 Floodgate 可信名称。
+        val registrationName = loginPlayer.registrationName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: userName
 
         return try {
-            val knownUserUUID = resolveKnownUserUUID(
-                xuid = xuid,
-                userName = userName,
-                userUUID = userUUID,
-            ) ?: createAndBindProfileIfAllowed(
-                xuid = xuid,
-                userName = userName,
-                userUUID = userUUID,
-                suggestedProfileCreateUuid = suggestedProfileCreateUuid,
-            )
+            val existingUserUUID = repository.findProfileIdByXuid(xuid)
+            val knownUserUUID: UUID? = if (existingUserUUID != null) {
+                val conflictMessage = reconcileExistingBinding(
+                    cfg = cfg,
+                    source = player,
+                    existingUserUUID = existingUserUUID,
+                    xuid = xuid,
+                    userName = registrationName,
+                    userUUID = userUUID,
+                )
+                if (conflictMessage != null) {
+                    trace("complete blocked channel=$channel player=$playerName: binding conflict")
+                    return CompleteResult(
+                        handled = true,
+                        passed = false,
+                        disconnectOnFailure = false,
+                        userMessage = conflictMessage
+                    )
+                }
+                existingUserUUID
+            } else {
+                tryAutoBindLinkedProfile(
+                    cfg = cfg,
+                    xuid = xuid,
+                    userName = registrationName,
+                    userUUID = userUUID,
+                    suggestedProfileCreateUuid = suggestedProfileCreateUuid,
+                ) ?: createAndBindProfileIfAllowed(
+                    xuid = xuid,
+                    userName = registrationName,
+                    userUUID = userUUID,
+                    suggestedProfileCreateUuid = suggestedProfileCreateUuid,
+                )
+            }
 
             if (knownUserUUID == null) {
-                trace("complete blocked channel=$channel player=$playerName: no known profile id")
+                // 认证本身已通过，但当前名称/身份与已有档案冲突，无法自动建档。
+                // 提交未绑定凭证并保留 Floodgate 会话，让玩家按提示使用 /rename 或 /bindcode use；
+                // 不能直接返回失败，否则玩家没有可绑定/可改名的凭证（/rename、/bindcode 会报无凭证）。
+                trace("complete pending-bind channel=$channel player=$playerName registrationName=$registrationName")
+                val pendingCredential = FloodgateHyperZoneCredential(
+                    repository = repository,
+                    trustedName = registrationName,
+                    trustedUuid = userUUID,
+                    xuid = xuid,
+                    suggestedProfileCreateUuid = suggestedProfileCreateUuid,
+                    knownUserUUID = null,
+                )
                 return CompleteResult(
                     handled = true,
-                    passed = false,
-                    disconnectOnFailure = false,
-                    userMessage = FloodgateMessages.createBlockedByName(playerName)
+                    passed = true,
+                    credential = pendingCredential,
+                    userUUIDHint = null,
                 )
             }
 
             val credential = FloodgateHyperZoneCredential(
                 repository = repository,
-                trustedName = userName,
+                trustedName = registrationName,
                 trustedUuid = userUUID,
                 xuid = xuid,
                 suggestedProfileCreateUuid = suggestedProfileCreateUuid,
@@ -154,41 +230,64 @@ class FloodgateAuthService(
                 handled = true,
                 passed = false,
                 disconnectOnFailure = true,
-                userMessage = FloodgateMessages.completeFailedByName(playerName)
+                userMessage = FloodgateMessages.completeFailed(player)
             )
         }
     }
 
-    private fun resolveKnownUserUUID(
+    /**
+     * 处理已存在 XUID 绑定的登录。
+     *
+     * - 若开启 `autoBindLinkedUuid` 且当前渠道 UUID 属于另一个 User，则拒绝登录并提示冲突，
+     *   绝不静默合并两个已有 User；
+     * - 否则显式更新渠道名称与游戏 UUID（仅当变化时），返回 null 表示无冲突。
+     */
+    private fun reconcileExistingBinding(
+        cfg: FloodgateAuthConfig,
+        source: Player,
+        existingUserUUID: UUID,
         xuid: Long,
         userName: String,
         userUUID: UUID,
-    ): UUID? {
-
-        val repositoryUserUUID = repository.findProfileIdByXuid(xuid)
-        if (repositoryUserUUID != null) {
-            if (config.autoBindLinkedUuid) {
-                val gameIdentity = userService.findInGameProfileByUuid(userUUID)
-                if (gameIdentity != null && gameIdentity.userUUID != repositoryUserUUID) {
-                    val ownerUser = userService.getUser(gameIdentity.userUUID)
-                    if (ownerUser != null) {
-                        trace(
-                            "auto-merge Floodgate account before login xuid=$xuid source=$repositoryUserUUID " +
-                                "target=${ownerUser.id} gameUuid=$userUUID"
-                        )
-                        val merged = userService.mergeUsers(repositoryUserUUID, ownerUser.id)
-                        repository.updateGameUuid(xuid, userUUID)
-                        repository.updateEntryName(xuid, userName)
-                        return merged.id
-                    }
-                }
+    ): Component? {
+        if (cfg.autoBindLinkedUuid) {
+            val gameIdentity = userService.findInGameProfileByUuid(userUUID)
+            if (gameIdentity != null && gameIdentity.userUUID != existingUserUUID) {
+                trace(
+                    "binding conflict xuid=$xuid existingUser=$existingUserUUID " +
+                        "gameIdentityOwner=${gameIdentity.userUUID} gameUuid=$userUUID"
+                )
+                return FloodgateMessages.bindingConflict(source)
             }
-            repository.updateEntryName(xuid, userName)
-            repository.updateGameUuid(xuid, userUUID)
-            return repositoryUserUUID
         }
 
-        if (!config.autoBindLinkedUuid) {
+        val existing = repository.getByXuid(xuid)
+        if (existing != null && existing.name != userName) {
+            if (!repository.updateEntryName(xuid, userName)) {
+                trace("update entry name failed xuid=$xuid")
+            }
+        }
+        if (existing == null || existing.gameUuid != userUUID) {
+            if (!repository.updateGameUuid(xuid, userUUID)) {
+                trace("update game uuid failed xuid=$xuid")
+            }
+        }
+        return null
+    }
+
+    /**
+     * 仅按 `autoBindLinkedUuid` 配置，把尚未绑定的 XUID 显式绑定到拥有相同游戏 UUID 的既有档案。
+     *
+     * 该路径只创建新的渠道绑定行，不合并、不改写任何已有 User / InGameProfile / 渠道绑定。
+     */
+    private fun tryAutoBindLinkedProfile(
+        cfg: FloodgateAuthConfig,
+        xuid: Long,
+        userName: String,
+        userUUID: UUID,
+        suggestedProfileCreateUuid: UUID?,
+    ): UUID? {
+        if (!cfg.autoBindLinkedUuid) {
             return null
         }
 
@@ -196,7 +295,7 @@ class FloodgateAuthService(
         val candidate = InGameProfileCandidate(
             channel = "floodgate",
             name = userName,
-            uuid = if (config.passFloodgateUuidToProfileResolve) userUUID else null,
+            uuid = suggestedProfileCreateUuid,
             channelEntry = "",
             channelAccountId = xuid.toString(),
         )
@@ -208,11 +307,12 @@ class FloodgateAuthService(
                 return null
             }
         }
-        if (!repository.createOrUpdate(userName, xuid, linkedProfile.id)) {
+        if (!repository.create(userName, xuid, linkedProfile.id)) {
             return null
         }
-        repository.updateGameUuid(xuid, userUUID)
-        repository.updateEntryName(xuid, userName)
+        if (!repository.updateGameUuid(xuid, userUUID)) {
+            trace("auto-bind update game uuid failed xuid=$xuid")
+        }
         trace(
             "auto-bind linked Floodgate account channel=$userUUID xuid=$xuid linkedProfile=${linkedProfile.id}"
         )
@@ -238,22 +338,42 @@ class FloodgateAuthService(
         }
 
         val createdUser = userService.createUser(candidateCredential)
-        if (!repository.createOrUpdate(userName, xuid, createdUser.id)) {
+        if (!repository.create(userName, xuid, createdUser.id)) {
             throw IllegalStateException(
                 "Floodgate 玩家 $userName($xuid) User 已创建，但模块绑定写入失败"
             )
         }
-        repository.updateGameUuid(xuid, userUUID)
+        if (!repository.updateGameUuid(xuid, userUUID)) {
+            trace("create profile update game uuid failed xuid=$xuid")
+        }
         return createdUser.id
     }
 
+    /**
+     * 确保当前 channel 存在登录期 `HyperZonePlayer`。
+     *
+     * Floodgate 可能在 HZL 的 OpenPreLogin 之前完成登录，因此这里按需补建一次；
+     * 已存在（或并发创建成功）时直接复用，绝不重复创建。
+     */
+    private fun ensureLoginPlayer(channel: Channel, userName: String, userUUID: UUID): HyperZonePlayer? {
+        val accessor = api.hyperZonePlayers
+        runCatching { accessor.getByChannel(channel) }.getOrNull()?.let { return it }
+        return runCatching {
+            accessor.create(channel, userName, userUUID, isOnline = true)
+        }.getOrElse { throwable ->
+            runCatching { accessor.getByChannel(channel) }.getOrNull() ?: run {
+                trace("ensureLoginPlayer failed channel=$channel userName=$userName reason=${throwable.message}")
+                null
+            }
+        }
+    }
 
     fun clear(channel: Channel) {
         sessionHolder.remove(channel)
     }
 
     private fun normalizeUserName(userName: String): String {
-        if (!config.stripUsernamePrefix) {
+        if (!currentConfig().stripUsernamePrefix) {
             return userName
         }
 
@@ -266,7 +386,7 @@ class FloodgateAuthService(
         return stripped.ifEmpty { userName }
     }
 
-    private fun resolveProfileUuid(userUUID: UUID): UUID? {
-        return if (config.passFloodgateUuidToProfileResolve) userUUID else null
+    private fun resolveProfileUuid(cfg: FloodgateAuthConfig, userUUID: UUID): UUID? {
+        return if (cfg.passFloodgateUuidToProfileResolve) userUUID else null
     }
 }

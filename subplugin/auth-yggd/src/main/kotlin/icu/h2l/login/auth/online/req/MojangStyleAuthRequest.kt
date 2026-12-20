@@ -25,7 +25,10 @@ import com.google.common.net.UrlEscapers
 import com.google.gson.Gson
 import com.velocitypowered.api.util.GameProfile
 import icu.h2l.login.auth.online.config.YggdrasilDebug
+import icu.h2l.login.auth.online.record.YggdrasilFailureReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.URI
 import java.net.http.HttpClient
@@ -48,20 +51,55 @@ class MojangStyleAuthRequest(
         serverId: String,
         playerIp: String?
     ): AuthenticationResult = withContext(Dispatchers.IO) {
-        try {
+        val maxAttempts = config.retry.coerceAtLeast(0) + 1
+        var lastFailure: AuthenticationResult.Failure? = null
+        for (attempt in 0 until maxAttempts) {
+            val result = executeOnce(username, serverId, playerIp)
+            if (result is AuthenticationResult.Success) {
+                return@withContext result
+            }
+            val failure = result as? AuthenticationResult.Failure
+                ?: return@withContext result
+            lastFailure = failure
+            val hasNextAttempt = attempt < maxAttempts - 1
+            if (!hasNextAttempt || !isRetryable(failure)) {
+                return@withContext failure
+            }
+            val retryDelayMs = config.retryDelay.toMillis().coerceAtLeast(0L)
+            YggdrasilDebug.log {
+                "[YggdrasilAuth] entry=${config.name} 第 ${attempt + 1} 次认证失败(${failure.reason.debugSummary()})，${retryDelayMs}ms 后重试"
+            }
+            if (retryDelayMs > 0L) {
+                delay(retryDelayMs)
+            }
+        }
+        lastFailure ?: AuthenticationResult.Failure(YggdrasilFailureReason.RequestFailed(null))
+    }
+
+    private suspend fun executeOnce(
+        username: String,
+        serverId: String,
+        playerIp: String?,
+    ): AuthenticationResult {
+        return try {
             val url = buildAuthUrl(username, serverId, playerIp)
             YggdrasilDebug.log { "[YggdrasilAuth] 即将发起在线认证请求: entry=${config.name}, url=$url" }
             val request = buildHttpRequest(url)
-            
             val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-            
             handleResponse(response, config.url)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AuthenticationResult.Failure(
-                reason = "请求失败: ${e.message}",
+                reason = YggdrasilFailureReason.RequestFailed(e.message),
                 statusCode = null
             )
         }
+    }
+
+    private fun isRetryable(failure: AuthenticationResult.Failure): Boolean {
+        val statusCode = failure.statusCode ?: return true
+        return statusCode == 429 || statusCode >= 500
     }
 
     /**
@@ -71,12 +109,12 @@ class MojangStyleAuthRequest(
     private fun buildAuthUrl(username: String, serverId: String, playerIp: String?): String {
         val escapedUsername = UrlEscapers.urlFormParameterEscaper().escape(username)
         val escapedServerId = UrlEscapers.urlFormParameterEscaper().escape(serverId)
-        
+
         // 替换模板中的占位符
         var url = config.url
             .replace("{username}", escapedUsername)
             .replace("{serverId}", escapedServerId)
-        
+
         // 处理IP占位符：如果有IP则替换为&ip=xxx，否则替换为空字符串
         val ipParam = if (playerIp != null && preventProxy) {
             val escapedIp = UrlEscapers.urlFormParameterEscaper().escape(playerIp)
@@ -85,7 +123,7 @@ class MojangStyleAuthRequest(
             ""
         }
         url = url.replace("{ip}", ipParam)
-        
+
         return url
     }
 
@@ -93,9 +131,14 @@ class MojangStyleAuthRequest(
      * 构建HTTP请求
      */
     private fun buildHttpRequest(url: String): HttpRequest {
+        val timeout = if (config.readTimeout.isZero || config.readTimeout.isNegative) {
+            java.time.Duration.ofMillis(1)
+        } else {
+            config.readTimeout
+        }
         return HttpRequest.newBuilder()
             .uri(URI.create(url))
-            .timeout(config.readTimeout)
+            .timeout(timeout)
             .header("User-Agent", userAgent)
             .GET()
             .build()
@@ -110,13 +153,13 @@ class MojangStyleAuthRequest(
     ): AuthenticationResult {
         return when (response.statusCode()) {
             200 -> {
-                val body=response.body()
+                val body = response.body()
                 try {
                     val profile = gson.fromJson(body, GameProfile::class.java)
                     AuthenticationResult.Success(profile, serverUrl)
                 } catch (e: Exception) {
                     AuthenticationResult.Failure(
-                        reason = "响应解析失败: ${e.message}，body:${body}",
+                        reason = YggdrasilFailureReason.ResponseParseFailed(e.message),
                         statusCode = 200
                     )
                 }
@@ -124,13 +167,13 @@ class MojangStyleAuthRequest(
             204 -> {
                 // 离线模式用户尝试登录在线模式代理
                 AuthenticationResult.Failure(
-                    reason = "离线模式玩家尝试加入在线模式服务器",
+                    reason = YggdrasilFailureReason.NotPremium,
                     statusCode = 204
                 )
             }
             else -> {
                 AuthenticationResult.Failure(
-                    reason = "认证服务器返回了预期之外的状态码",
+                    reason = YggdrasilFailureReason.UnexpectedStatus(response.statusCode()),
                     statusCode = response.statusCode()
                 )
             }

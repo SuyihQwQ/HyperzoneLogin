@@ -161,12 +161,14 @@ class NettyLoginSessionHandler(
 
             if (!isKeyValid) {
                 inbound.disconnect(Component.translatable("multiplayer.disconnect.invalid_public_key"))
+                return
             }
         } else if (mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_19)
             && forceKeyAuthentication
             && mcConnection.protocolVersion.lessThan(ProtocolVersion.MINECRAFT_1_19_3)
         ) {
             inbound.disconnect(Component.translatable("multiplayer.disconnect.missing_public_key"))
+            return
         }
         inbound.setPlayerKey(playerKey)
         this.login = packet

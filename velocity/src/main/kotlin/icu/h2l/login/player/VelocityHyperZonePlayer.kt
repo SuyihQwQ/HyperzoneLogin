@@ -26,6 +26,7 @@ import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.db.InGameProfile
 import icu.h2l.api.db.User
 import icu.h2l.api.player.ClientLoginIdentity
+import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.util.RemapUtils
@@ -55,6 +56,23 @@ class VelocityHyperZonePlayer(
 
     @Volatile
     private var cachedSubmittedCredential: HyperZoneCredential? = null
+
+    /**
+     * `/rename` 在等待区修改的临时待建档注册名。
+     *
+     * 该值只影响“若要新建 User”的注册名，不代表任何已落库的正式身份；
+     * 提交/清除凭证或 resetVerify 时同步清理。
+     */
+    @Volatile
+    private var cachedRegistrationName: String? = null
+
+    /**
+     * 运行时覆盖的登录方式描述（例如协作插件标记的网易基岩版）。
+     *
+     * 非 null 时优先于凭证自带的登录方式；提交/清理凭证或断线时同步清理。
+     */
+    @Volatile
+    private var cachedLoginMethodOverride: HyperZoneLoginMethod? = null
 
     /**
      * 本次连接实际写入登录成功包的身份快照。
@@ -88,12 +106,32 @@ class VelocityHyperZonePlayer(
     override val submittedCredential: HyperZoneCredential?
         get() = cachedSubmittedCredential
 
+    override val registrationName: String?
+        get() = cachedRegistrationName ?: cachedSubmittedCredential?.getRegistrationName()
+
+    override fun applyRegistrationName(registrationName: String) {
+        cachedRegistrationName = registrationName
+    }
+
+    override fun clearRegistrationName() {
+        cachedRegistrationName = null
+    }
+
     internal fun bindSubmittedCredential(credential: HyperZoneCredential) {
         cachedSubmittedCredential = credential
     }
 
     internal fun clearSubmittedCredential() {
         cachedSubmittedCredential = null
+        cachedRegistrationName = null
+        cachedLoginMethodOverride = null
+    }
+
+    override val loginMethod: HyperZoneLoginMethod?
+        get() = cachedLoginMethodOverride ?: cachedSubmittedCredential?.loginMethod
+
+    override fun updateLoginMethod(method: HyperZoneLoginMethod) {
+        cachedLoginMethodOverride = method
     }
 
     internal fun bindAttachedUser(user: User, activeIdentity: InGameProfile?) {
@@ -111,6 +149,8 @@ class VelocityHyperZonePlayer(
         cachedUser = null
         cachedActiveInGameProfile = null
         cachedSubmittedCredential = null
+        cachedRegistrationName = null
+        cachedLoginMethodOverride = null
     }
 
     private var proxyPlayer: Player? = null

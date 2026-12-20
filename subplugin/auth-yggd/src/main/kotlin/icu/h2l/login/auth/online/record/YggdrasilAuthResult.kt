@@ -40,19 +40,19 @@ sealed class YggdrasilAuthResult {
      * 验证失败
      */
     data class Failed(
-        val reason: String,
+        val reason: YggdrasilFailureReason,
         val statusCode: Int? = null
     ) : YggdrasilAuthResult()
 
     /**
      * 验证超时
      */
-    object Timeout : YggdrasilAuthResult()
+    data object Timeout : YggdrasilAuthResult()
 
     /**
      * 没有配置的Entry
      */
-    object NoEntriesConfigured : YggdrasilAuthResult()
+    data object NoEntriesConfigured : YggdrasilAuthResult()
 
     val isSuccess: Boolean
         get() = this is Success

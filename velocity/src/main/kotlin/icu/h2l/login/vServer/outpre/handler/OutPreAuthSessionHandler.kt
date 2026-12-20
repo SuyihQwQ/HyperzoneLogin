@@ -504,11 +504,20 @@ class OutPreAuthSessionHandler(
             CookieReceiveEvent(connectedPlayer, packet.key, packet.payload),
         ).thenAcceptAsync({ event ->
             if (event.result.isAllowed) {
-                throw IllegalStateException(
-                    "A cookie was requested by a proxy plugin in login phase but the response wasn't handled",
-                )
+                packet.payload?.let { payload ->
+                    connectedPlayer.storeCookie(packet.key, payload)
+                }
             }
-        }, eventLoop)
+        }, eventLoop).exceptionally { throwable ->
+            logger.error(
+                "outpre 处理登录阶段 CookieReceiveEvent 失败: player={}, key={}, reason={}",
+                connectedPlayer.username,
+                packet.key,
+                throwable.message,
+                throwable,
+            )
+            null
+        }
         return true
     }
 

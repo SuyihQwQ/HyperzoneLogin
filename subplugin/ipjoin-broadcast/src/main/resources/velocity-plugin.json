@@ -1,0 +1,10 @@
+{
+  "id": "hzl-ipjoin-broadcast",
+  "name": "HyperZoneLogin - IP Join Broadcast",
+  "version": "${pluginVersion}",
+  "authors": ["ksqeib"],
+  "dependencies": [
+    {"id": "hyperzonelogin", "optional": false}
+  ],
+  "main": "icu.h2l.login.ipjoin.IpJoinBroadcastBootstrap"
+}

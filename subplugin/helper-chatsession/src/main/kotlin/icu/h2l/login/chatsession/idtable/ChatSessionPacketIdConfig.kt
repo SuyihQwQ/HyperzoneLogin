@@ -27,7 +27,7 @@ import org.spongepowered.configurate.objectmapping.meta.Comment
 /**
  * `CHAT_SESSION_UPDATE` 拦截助手（helper）的落盘配置。
  *
- * 文件位于插件数据目录（`helper-chatsession.conf`），首次运行时会用内置默认表播种，
+ * 文件位于插件数据目录（`helper-chatsession.toml`），首次运行时会用内置默认表播种，
  * 之后可手工编辑；结构匹配学到的新条目也会自动追写进来（相当于运行时缓存）。
  */
 @ConfigSerializable

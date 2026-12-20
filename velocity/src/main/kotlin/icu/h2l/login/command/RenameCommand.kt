@@ -27,12 +27,22 @@ import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.command.HyperChatBrigadierRegistration
 import icu.h2l.api.command.HyperChatCommandExecutor
 import icu.h2l.api.command.HyperChatCommandInvocation
+import icu.h2l.api.event.auth.LoginRenameEvent
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.profile.resolvePendingUserCreateContext
 
+/**
+ * 等待区 `/rename`：只修改当前等待区会话的临时待建档注册名。
+ *
+ * 职责边界（见 AGENT.MD §3/§4）：
+ * - 仅允许仍在等待区、尚未 attach、存在待建档上下文且新名称通过建档校验的玩家使用；
+ * - 只更新本次会话的 `registrationName` 与待建档凭证，触发 `LoginRenameEvent`；
+ * - 仅重试事件发起者本人的等待区认证流程，不直接创建 User、不写绑定、不 attach；
+ * - 不得作为 attach 之后的游戏区改名入口，也不得影响其他等待区玩家。
+ */
 class RenameCommand : HyperChatCommandExecutor {
     override fun execute(invocation: HyperChatCommandInvocation) {
         val source = invocation.source()
@@ -61,21 +71,25 @@ class RenameCommand : HyperChatCommandExecutor {
             return
         }
 
-        if (hyperZonePlayer.hasAttachedUser()) {
-            messages.send(source, MessageKeys.Rename.ALREADY_BOUND)
+        val adapter = main.serverAdapter
+        if (adapter == null || !adapter.isPlayerInWaitingArea(source)) {
+            messages.send(source, MessageKeys.Rename.NOT_IN_WAITING_AREA)
             return
         }
 
         val newRegistrationName = args[0].trim()
-
-        val currentRegistrationName = hyperZonePlayer.getSubmittedCredentials().firstOrNull()
-            ?.getRegistrationName() ?: hyperZonePlayer.logLabel
+        val currentRegistrationName = hyperZonePlayer.registrationName ?: hyperZonePlayer.logLabel
         if (newRegistrationName.equals(currentRegistrationName, ignoreCase = true)) {
             messages.send(source, MessageKeys.Rename.SAME_AS_CURRENT)
             return
         }
 
-        val pendingContext = resolvePendingUserCreateContext(hyperZonePlayer.getSubmittedCredentials()) ?: run {
+        val submittedCredentials = hyperZonePlayer.getSubmittedCredentials()
+        if (submittedCredentials.isEmpty()) {
+            messages.send(source, MessageKeys.Rename.NO_CREDENTIALS)
+            return
+        }
+        val pendingContext = resolvePendingUserCreateContext(submittedCredentials) ?: run {
             messages.send(source, MessageKeys.Rename.CONTEXT_CONFLICT)
             return
         }
@@ -83,9 +97,24 @@ class RenameCommand : HyperChatCommandExecutor {
             messages.send(source, MessageKeys.Rename.CONTEXT_CONFLICT)
             return
         }
-        val createBlockedReason = main.userService.getRenameBlockedReason(
-            newRegistrationName
-        )
+
+        val pendingCredential = submittedCredentials
+            .singleOrNull { it.getBoundUserUUID() == null } ?: run {
+            messages.send(source, MessageKeys.Rename.CONTEXT_CONFLICT)
+            return
+        }
+
+        val renamedCredential = try {
+            pendingCredential.withRegistrationName(newRegistrationName)
+        } catch (_: UnsupportedOperationException) {
+            null
+        } ?: run {
+            messages.send(source, MessageKeys.Rename.UNSUPPORTED)
+            return
+        }
+
+        // 按与 createUser 相同的候选推导规则做建档预检，避免 useHzlUuidAsDefaultIdentity=false 时预检与实际不一致。
+        val createBlockedReason = main.userService.getCreateBlockedReason(renamedCredential)
         if (createBlockedReason != null) {
             messages.send(
                 source,
@@ -95,55 +124,27 @@ class RenameCommand : HyperChatCommandExecutor {
             return
         }
 
-        val pendingCredential = hyperZonePlayer.getSubmittedCredentials()
-            .singleOrNull { it.getBoundUserUUID() == null } ?: run {
-            messages.send(source, MessageKeys.Rename.CONTEXT_CONFLICT)
-            return
-        }
-
-        val renamedCredential = pendingCredential.withRegistrationName(newRegistrationName) ?: run {
-            messages.send(source, MessageKeys.Rename.CONTEXT_CONFLICT)
-            return
-        }
-
-        runCatching {
+        val oldRegistrationName = hyperZonePlayer.registrationName
+        val renameApplied = runCatching {
+            hyperZonePlayer.applyRegistrationName(newRegistrationName)
             main.loginManager.replaceCredential(hyperZonePlayer, pendingCredential.channelId, renamedCredential)
-            if (main.userService.canCreateUser(renamedCredential)) {
-                val createdUser = main.userService.createUser(renamedCredential)
-                main.userService.bindSubmittedCredentials(hyperZonePlayer, createdUser.id)
-                main.loginManager.attachUser(hyperZonePlayer, createdUser.id)
-                    ?: throw IllegalStateException("rename 后 attach User 失败: ${createdUser.id}")
-            }
-        }.onSuccess {
-            messages.send(
-                source,
-                MessageKeys.Rename.REMEMBER_NAME,
-                HyperZoneMessagePlaceholder.text("name", newRegistrationName)
-            )
+            main.proxy.eventManager.fire(
+                LoginRenameEvent(
+                    proxyPlayer = source,
+                    hyperZonePlayer = hyperZonePlayer,
+                    oldName = oldRegistrationName,
+                    newName = newRegistrationName,
+                )
+            ).join()
+        }
 
-            val remainingCreateBlockedReason = main.userService.getCreateBlockedReason(
-                newRegistrationName
-            )
-            if (hyperZonePlayer.hasAttachedUser()) {
-                messages.send(
-                    source,
-                    MessageKeys.Rename.SUCCESS,
-                    HyperZoneMessagePlaceholder.text("name", newRegistrationName)
-                )
-            } else if (remainingCreateBlockedReason != null) {
-                messages.send(
-                    source,
-                    MessageKeys.Rename.LINK_REQUIRED,
-                    HyperZoneMessagePlaceholder.text("reason", remainingCreateBlockedReason)
-                )
-            } else {
-                messages.send(
-                    source,
-                    MessageKeys.Rename.SUCCESS,
-                    HyperZoneMessagePlaceholder.text("name", newRegistrationName)
-                )
+        renameApplied.onFailure { throwable ->
+            // 回滚会话内已应用的临时状态，避免留下半改状态；
+            // 清空显式 override 后 registrationName 会回退到回滚后的待建档凭证名（即原临时名）。
+            runCatching { hyperZonePlayer.clearRegistrationName() }
+            runCatching {
+                main.loginManager.replaceCredential(hyperZonePlayer, renamedCredential.channelId, pendingCredential)
             }
-        }.onFailure { throwable ->
             messages.send(
                 source,
                 MessageKeys.Rename.EVENT_FAILED,
@@ -151,6 +152,31 @@ class RenameCommand : HyperChatCommandExecutor {
                     "reason",
                     throwable.message?.takeUnless { it.isBlank() } ?: throwable.javaClass.simpleName
                 )
+            )
+            return
+        }
+
+        messages.send(
+            source,
+            MessageKeys.Rename.REMEMBER_NAME,
+            HyperZoneMessagePlaceholder.text("name", newRegistrationName)
+        )
+
+        // 仅重试事件发起者本人的等待区流程。
+        main.triggerVServerReJoinForPlayer(source)
+
+        val remainingBlockedReason = main.userService.getCreateBlockedReason(renamedCredential)
+        if (remainingBlockedReason != null) {
+            messages.send(
+                source,
+                MessageKeys.Rename.LINK_REQUIRED,
+                HyperZoneMessagePlaceholder.text("reason", remainingBlockedReason)
+            )
+        } else {
+            messages.send(
+                source,
+                MessageKeys.Rename.SUCCESS,
+                HyperZoneMessagePlaceholder.text("name", newRegistrationName)
             )
         }
     }

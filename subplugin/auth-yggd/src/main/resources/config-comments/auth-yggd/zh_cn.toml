@@ -1,0 +1,24 @@
+# YggdrasilModuleConfig
+"config.yggdrasil.debug" = "auth-yggd 模块的调试日志"
+"config.yggdrasil.link-groups" = "多入口联动组：组名 -> 入口ID列表；同组入口在 UUID 一致时自动绑定到同一个 HZL Profile"
+"config.yggdrasil.first-batch-fallback" = "第一批次（数据库已命中入口）验证失败时，是否回退到全量并发第二批次"
+"config.yggdrasil.total-timeout" = "Yggdrasil 验证总超时时间（毫秒）；不应超过核心登录调度超时（默认 12000 毫秒）"
+# EntryConfig
+"config.entry.id" = "入口ID（不区分大小写），用于内部识别"
+"config.entry.name" = "别称，用于内容显示"
+"config.entry.yggdrasil" = "验证服务配置"
+"config.entry.yggdrasil.url" = "hasJoined 验证 URL"
+"config.entry.yggdrasil.pass-uuid" = "UUID透传"
+"config.entry.yggdrasil.timeout" = "验证请求超时时间（毫秒）"
+"config.entry.yggdrasil.retry" = "重试次数"
+"config.entry.yggdrasil.retry-delay" = "重试请求延迟（毫秒）"
+"config.entry.yggdrasil.proxy" = "代理设置"
+"config.entry.proxy.type" = """
+设置代理类型
+DIRECT - 直接连接、或没有代理
+HTTP - 表示高级协议(如HTTP或FTP)的代理
+SOCKS - 表示一个SOCKS (V4或V5)代理"""
+"config.entry.proxy.hostname" = "代理服务器地址"
+"config.entry.proxy.port" = "代理服务器端口"
+"config.entry.proxy.username" = "代理鉴权用户名，留空则不进行鉴权"
+"config.entry.proxy.password" = "代理鉴权密码"

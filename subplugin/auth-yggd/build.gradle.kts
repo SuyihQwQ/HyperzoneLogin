@@ -42,7 +42,9 @@ dependencies {
     testImplementation(libs.nettyAll)
     testImplementation(libs.exposedCore)
     testImplementation(libs.configurateHocon)
+    testImplementation(libs.tomlj)
     testImplementation(libs.configurateExtraKotlin)
+    testImplementation("io.mockk:mockk:1.13.17")
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

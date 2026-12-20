@@ -171,9 +171,11 @@ class VelocityHyperZoneUserService(
         candidate: InGameProfileCandidate,
         resolvedUuid: UUID,
     ): User {
+        var createdProfileId: UUID? = null
         try {
             userDatabaseHelper.insert(userUUID)
             val initial = inGameProfileDatabaseHelper.insert(userUUID, candidate.name, resolvedUuid)
+            createdProfileId = initial.id
             userDatabaseHelper.setActiveInGameProfileId(userUUID, initial.id)
 
             val user = User(
@@ -182,7 +184,17 @@ class VelocityHyperZoneUserService(
             )
             return user
         } catch (throwable: Throwable) {
+            // 回滚顺序与写入顺序相反：先删已写入的 InGameProfile，再删 User，避免留下孤儿 IGP。
+            createdProfileId?.let { profileId ->
+                runCatching { inGameProfileDatabaseHelper.delete(profileId) }
+                    .onFailure { rollbackFailure ->
+                        warn { "回滚 InGameProfile $profileId 失败: ${rollbackFailure.message}" }
+                    }
+            }
             runCatching { userDatabaseHelper.delete(userUUID) }
+                .onFailure { rollbackFailure ->
+                    warn { "回滚 User $userUUID 失败: ${rollbackFailure.message}" }
+                }
             throw if (throwable is IllegalStateException) {
                 throwable
             } else {
@@ -237,6 +249,13 @@ class VelocityHyperZoneUserService(
         return getCreateBlockedReason(
             InGameProfileCandidate(channel = "hzl", name = userName, uuid = resolvedUuid)
         )
+    }
+
+    /**
+     * 按与 [createUser] 完全一致的候选推导规则，判断给定凭证是否允许建档。
+     */
+    fun getCreateBlockedReason(credential: HyperZoneCredential): String? {
+        return getCreateBlockedReason(resolveProfileCreationCandidate(credential))
     }
 
     private fun getCreateBlockedReason(candidate: InGameProfileCandidate): String? {
@@ -373,22 +392,19 @@ class VelocityHyperZoneUserService(
         return uuid ?: defaultGameUuid(userName)
     }
 
+    /**
+     * 解析当前活动 InGameProfile。
+     *
+     * 该函数只读，不修改数据库：活动指针无效或缺失时回退到该 User 的第一条记录，
+     * 但不会在读路径中写回修正指针（指针修正只由显式写入流程负责）。
+     */
     private fun resolveActiveInGameProfile(row: UserRow): InGameProfile? {
         val explicit = row.activeInGameProfileId?.let(inGameProfileDatabaseHelper::getById)
         if (explicit != null && explicit.userUUID == row.id) {
             return explicit
         }
 
-        val existing = inGameProfileDatabaseHelper.listByProfileId(row.id)
-        if (existing.isNotEmpty()) {
-            val chosen = existing.first()
-            if (row.activeInGameProfileId != chosen.id) {
-                userDatabaseHelper.setActiveInGameProfileId(row.id, chosen.id)
-            }
-            return chosen
-        }
-
-        return null
+        return inGameProfileDatabaseHelper.listByProfileId(row.id).firstOrNull()
     }
 
     /**

@@ -58,14 +58,16 @@ dependencies {
     runtimeOnly(project(":subplugin:profile-skin"))
     runtimeOnly(project(":subplugin:safe"))
     runtimeOnly(project(":subplugin:helper-chatsession"))
-//    backend-hzlimbo
-    runtimeOnly(project(":subplugin:backend-hzlimbo"))
+    runtimeOnly(project(":subplugin:compat-raknet"))
+    runtimeOnly(project(":subplugin:backend-nanolimbo"))
+    runtimeOnly(project(":subplugin:ipjoin-broadcast"))
 
     // Runtime libraries that are normally downloaded by the main plugin bootstrap.
     // In the dev environment we provide them directly on the classpath so no network
     // access is required and class loading works without the bootstrap download step.
     runtimeOnly(libs.configurateExtraKotlin)
     runtimeOnly(libs.configurateHocon)
+    runtimeOnly(libs.tomlj)
     runtimeOnly(libs.exposedCore)
     runtimeOnly(libs.exposedJdbc)
     runtimeOnly(libs.sqliteJdbc)
@@ -172,11 +174,11 @@ fun stageRunDirectoryConfigFiles(runDirFile: File) {
     )
 
     writeIfMissing(
-        runDirFile.resolve("plugins/hyperzonelogin/start.conf"),
+        runDirFile.resolve("plugins/hyperzonelogin/start.toml"),
         """
-        language="zh_cn"
-        format=hocon
-        ready=true
+        # HyperZoneLogin vc-runtest 启动前置配置（TOML）
+        language = "zh_cn"
+        ready = true
         """.trimIndent() + "\n"
     )
 }

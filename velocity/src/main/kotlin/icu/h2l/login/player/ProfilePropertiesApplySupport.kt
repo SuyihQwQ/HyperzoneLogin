@@ -71,17 +71,34 @@ object ProfilePropertiesApplySupport {
     }
 
     private fun resolveBaseProfile(hyperZonePlayer: HyperZonePlayer, baseProfile: GameProfile?): GameProfile? {
-        if (baseProfile != null) {
-            return baseProfile
+        val identityProfile = if (baseProfile != null) {
+            baseProfile
+        } else {
+            runCatching {
+                hyperZonePlayer.getAttachedGameProfile()
+            }.getOrElse { throwable ->
+                debugGeneral {
+                    "[ProfilePropertiesFlow] apply aborted: player=${hyperZonePlayer.logLabel}, reason=${throwable.message ?: throwable.javaClass.simpleName}, attachedUser=${hyperZonePlayer.hasAttachedUser()}"
+                }
+                return null
+            }
         }
 
-        return runCatching {
-            hyperZonePlayer.getAttachedGameProfile()
-        }.getOrElse { throwable ->
-            debugGeneral {
-                "[ProfilePropertiesFlow] apply aborted: player=${hyperZonePlayer.logLabel}, reason=${throwable.message ?: throwable.javaClass.simpleName}, attachedUser=${hyperZonePlayer.hasAttachedUser()}"
-            }
-            null
+        // 保留代理玩家当前档案上已有的属性（例如 Floodgate/VelocitySkinApplier 已写入的 textures），
+        // 避免 HZL 用“干净身份档案”重建时把外部渠道皮肤等属性覆盖掉。
+        val currentProperties = runCatching {
+            hyperZonePlayer.getProxyPlayerOrNull()?.gameProfile?.properties
+        }.getOrNull().orEmpty()
+        if (currentProperties.isEmpty()) {
+            return identityProfile
         }
+
+        val merged = LinkedHashMap<String, GameProfile.Property>()
+        fun propertyKey(property: GameProfile.Property): String {
+            return "${property.name.lowercase()}\u0000${property.value}\u0000${property.signature.orEmpty()}"
+        }
+        currentProperties.forEach { merged[propertyKey(it)] = it }
+        identityProfile.properties.forEach { merged[propertyKey(it)] = it }
+        return GameProfile(identityProfile.id, identityProfile.name, merged.values.toList())
     }
 }
