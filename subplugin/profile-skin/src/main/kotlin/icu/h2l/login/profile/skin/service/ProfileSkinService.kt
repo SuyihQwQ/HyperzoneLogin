@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 @Suppress("UNUSED_PARAMETER")
 internal fun shouldUseSourceCache(shouldForceRestoreSignedTextures: Boolean): Boolean {
@@ -96,6 +97,10 @@ class ProfileSkinService(
 ) {
     private val pendingSkinBindings = ConcurrentHashMap<HyperZonePlayer, UUID>()
     private val playersWithSkinProcessingPrompt = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
+    private val processedRawSkinKeys = ConcurrentHashMap<HyperZonePlayer, String>()
+    private val rawSkinExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "profile-skin-netease").apply { isDaemon = true }
+    }
 
     @Subscribe
     fun onPreprocess(event: ProfileSkinPreprocessEvent) {
@@ -238,6 +243,61 @@ class ProfileSkinService(
         }
     }
 
+    /**
+     * 接收 GeyserNetease 的 `hzl:skin` 原始 PNG（网易登录链不能被 Floodgate Global API 校验），
+     * 用 HZL 自己的 MineSkin 客户端生成 signed textures 后走正常缓存/晚到广播链路。
+     */
+    fun acceptRawBedrockSkinAsync(hyperZonePlayer: HyperZonePlayer, pngBytes: ByteArray, model: String) {
+        rawSkinExecutor.execute {
+            runCatching { acceptRawBedrockSkin(hyperZonePlayer, pngBytes, model) }.onFailure { throwable ->
+                warn {
+                    "[ProfileSkinFlow] raw NetEase skin failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
+                }
+            }
+        }
+    }
+
+    internal fun acceptRawBedrockSkin(hyperZonePlayer: HyperZonePlayer, pngBytes: ByteArray, model: String) {
+        if (pngBytes.isEmpty()) return
+        val normalized = ProfileSkinModel.normalize(model)
+        val digest = MessageDigest.getInstance("SHA-256").digest(pngBytes)
+            .joinToString("") { "%02x".format(it) }
+        val source = ProfileSkinSource("hzl-netease-skin://$digest", normalized)
+        val sourceHash = sourceHash(source)
+        if (processedRawSkinKeys.put(hyperZonePlayer, sourceHash) == sourceHash) return
+
+        try {
+            val cached = findSourceCacheSafely(sourceHash)
+            if (cached != null) {
+                runtimeCache.markResolved(hyperZonePlayer, cached.textures)
+                rememberPendingSkin(hyperZonePlayer, cached.skinId, "netease raw source cache hit")
+                if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer)
+                return
+            }
+
+            val restored = restorer.restoreUploaded(pngBytes, normalized)
+            runtimeCache.markResolved(hyperZonePlayer, restored)
+            val persisted = persistEligibleCacheEntry(source, restored, sourceHash)
+            if (persisted != null) {
+                rememberPendingSkin(hyperZonePlayer, persisted.skinId, "netease raw restored")
+                logSaveResult(persisted, source, sourceHash, "netease raw restored")
+            } else {
+                warn {
+                    "[ProfileSkinFlow] netease raw cache persistence failed; textures stay in memory only: player=${hyperZonePlayer.logLabel}"
+                }
+            }
+            if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer)
+        } catch (throwable: Throwable) {
+            processedRawSkinKeys.remove(hyperZonePlayer, sourceHash)
+            throw throwable
+        }
+    }
+
+    fun close() {
+        rawSkinExecutor.shutdownNow()
+        processedRawSkinKeys.clear()
+    }
+
     private fun isFloodgateEntry(entryId: String): Boolean {
         return entryId.equals("floodgate", ignoreCase = true)
     }
@@ -287,6 +347,7 @@ class ProfileSkinService(
         }.getOrNull()?.let { hyperZonePlayer ->
             pendingSkinBindings.remove(hyperZonePlayer)
             playersWithSkinProcessingPrompt.remove(hyperZonePlayer)
+            processedRawSkinKeys.remove(hyperZonePlayer)
             runtimeCache.remove(hyperZonePlayer)
         }
     }

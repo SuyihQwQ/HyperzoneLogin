@@ -48,6 +48,7 @@ import icu.h2l.login.profile.skin.service.ProfileSkinSelfReplayService
 import icu.h2l.login.profile.skin.service.ProfileSkinService
 import icu.h2l.login.profile.skin.service.ProfileSkinTextureLoader
 import icu.h2l.login.profile.skin.service.ProfileSkinUpdateBroadcaster
+import icu.h2l.login.profile.skin.service.NetEaseSkinChannelHandler
 import java.util.*
 
 class ProfileSkinSubModule : HyperSubModule {
@@ -120,9 +121,17 @@ class ProfileSkinSubModule : HyperSubModule {
         proxy.eventManager.register(api, authenticatedListener)
         proxy.eventManager.register(api, service)
         proxy.eventManager.register(api, selfReplayService)
+        runCatching {
+            api.net.clientChannelHandlers.register(NetEaseSkinChannelHandler.HANDLER_NAME) { _ ->
+                NetEaseSkinChannelHandler(service, api.hyperZonePlayers)
+            }
+        }.onFailure { throwable ->
+            warn { "[ProfileSkinFlow] 注册 hzl:skin 通道失败（网易基岩皮肤桥不可用）: ${throwable.message}" }
+        }
         proxy.eventManager.register(api, object {
             @Subscribe
             fun onShutdown(@Suppress("UNUSED_PARAMETER") event: ProxyShutdownEvent) {
+                service.close()
                 runtimeCache.close()
             }
         })

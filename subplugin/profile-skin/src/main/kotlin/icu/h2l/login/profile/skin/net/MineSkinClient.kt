@@ -46,6 +46,13 @@ import javax.imageio.ImageIO
  */
 fun interface ProfileSkinRestorer {
     fun restore(source: ProfileSkinSource): ProfileSkinTextures
+
+    /**
+     * 直接从内存中的 PNG 字节上传（网易基岩皮肤桥使用，不经过可公开访问的 URL）。
+     * 默认不支持，现有 URL 恢复实现无需改动。
+     */
+    fun restoreUploaded(skinPng: ByteArray, model: String): ProfileSkinTextures =
+        throw UnsupportedOperationException("raw skin upload not supported by this restorer")
 }
 
 internal class MineSkinRequestFailedException(
@@ -139,6 +146,10 @@ class MineSkinClient(
         return parseRestoredMineSkinTextures(body)
     }
 
+    override fun restoreUploaded(skinPng: ByteArray, model: String): ProfileSkinTextures {
+        return parseRestoredMineSkinTextures(restoreUploadBytes(skinPng, model))
+    }
+
     private fun restoreByUrlWithUploadRetry(source: ProfileSkinSource): String {
         return runCatching {
             restoreByUrl(source)
@@ -189,12 +200,16 @@ class MineSkinClient(
     }
 
     private fun restoreByUpload(source: ProfileSkinSource): String {
+        return restoreUploadBytes(requireValidSkin(source.skinUrl), source.model)
+    }
+
+    private fun restoreUploadBytes(bytes: ByteArray, model: String): String {
+        validateSkinBytes(bytes)
         val apiVersion = MineSkinApiVersion.from(config.mineSkin.apiVersion)
         val visibility = when (apiVersion) {
             MineSkinApiVersion.V2 -> V2_VISIBILITY_PUBLIC
             MineSkinApiVersion.LEGACY_V1 -> LEGACY_VISIBILITY_PUBLIC.toString()
         }
-        val bytes = requireValidSkin(source.skinUrl)
         val boundary = "----HyperZoneLogin${UUID.randomUUID().toString().replace("-", "")}"
         val separator = "--$boundary\r\n"
         val end = "--$boundary--\r\n"
@@ -206,7 +221,7 @@ class MineSkinClient(
 
             output.write(separator.toByteArray(StandardCharsets.UTF_8))
             output.write("Content-Disposition: form-data; name=\"variant\"\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
-            output.write(source.model.toByteArray(StandardCharsets.UTF_8))
+            output.write(model.toByteArray(StandardCharsets.UTF_8))
             output.write("\r\n".toByteArray(StandardCharsets.UTF_8))
 
             output.write(separator.toByteArray(StandardCharsets.UTF_8))
@@ -258,6 +273,11 @@ class MineSkinClient(
         }
 
         val bytes = response.body()
+        validateSkinBytes(bytes)
+        return bytes
+    }
+
+    private fun validateSkinBytes(bytes: ByteArray) {
         ByteArrayInputStream(bytes).use { input ->
             val image: BufferedImage = ImageIO.read(input)
                 ?: throw IllegalStateException("Skin image decode failed")
@@ -268,7 +288,6 @@ class MineSkinClient(
                 throw IllegalStateException("Skin height is not 64 or 32")
             }
         }
-        return bytes
     }
 
     private fun randomSkinName(): String = UUID.randomUUID().toString().substring(0, 6)
