@@ -48,16 +48,23 @@ class ProfileSkinUpdateBroadcaster(
 ) {
     /**
      * 以 [hyperZonePlayer] 当前可应用档案（含 runtime cache / 合并后的 textures）刷新所有在线玩家。
+     *
+     * @return 是否已将最新 textures 写入代理玩家档案（玩家在线且纹理可用）；调用方据此决定是否
+     * 继续重试晚到广播（例如玩家仍在 CONFIGURATION 阶段，尚无 currentServer）。
      */
-    fun broadcastSkinUpdate(hyperZonePlayer: HyperZonePlayer) {
-        val profile = runCatching { hyperZonePlayer.getApplyGameProfile() }.getOrNull() ?: return
+    fun broadcastSkinUpdate(hyperZonePlayer: HyperZonePlayer): Boolean {
+        val profile = runCatching { hyperZonePlayer.getApplyGameProfile() }.getOrNull() ?: return false
         if (profile.properties.none { it.name.equals("textures", ignoreCase = true) }) {
-            return
+            return false
+        }
+        val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return false
+        if (!proxyPlayer.isActive) {
+            return false
         }
 
         // 同步代理玩家档案属性，保证后续再次 apply / 转发时保留该纹理。
         runCatching {
-            hyperZonePlayer.getProxyPlayerOrNull()?.setGameProfileProperties(profile.properties)
+            proxyPlayer.setGameProfileProperties(profile.properties)
         }.onFailure { throwable ->
             ProfileSkinDebug.log {
                 "[ProfileSkinFlow] update proxy player properties failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
@@ -89,6 +96,7 @@ class ProfileSkinUpdateBroadcaster(
                 }
             }
         }
+        return true
     }
 
     internal fun buildPackets(protocolVersion: ProtocolVersion, profile: GameProfile, gameMode: Int = 0): List<Any> {

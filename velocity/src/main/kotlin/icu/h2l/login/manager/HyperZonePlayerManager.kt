@@ -29,6 +29,7 @@ import icu.h2l.api.player.ClientLoginIdentity
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.player.PlayerGameModeTracker
+import icu.h2l.api.player.ProfileSkinReadinessRegistry
 import icu.h2l.api.player.getChannel
 import icu.h2l.api.util.RemapUtils
 import icu.h2l.login.HyperZoneLoginMain
@@ -90,9 +91,13 @@ object HyperZonePlayerManager : HyperZonePlayerAccessor {
         val main = HyperZoneLoginMain.getInstance()
         main.loginManager.clearCredentialsByChannel(channel)
         PlayerGameModeTracker.clear(channel, player.uniqueId)
+        ProfileSkinReadinessRegistry.clear(player.uniqueId)
         playersByChannel.remove(channel)?.let { removedPlayer ->
             PlayerGameModeTracker.clearUuid(removedPlayer.loginSuccessIdentity.uuid)
+            PlayerGameModeTracker.clearUuid(removedPlayer.loginIdentity.uuid)
             removedPlayer.activeInGameProfile?.uuid?.let(PlayerGameModeTracker::clearUuid)
+            ProfileSkinReadinessRegistry.clear(removedPlayer.loginIdentity.uuid)
+            ProfileSkinReadinessRegistry.clear(removedPlayer.loginSuccessIdentity.uuid)
             runCatching {
                 main.loginManager.onPlayerDisconnected(removedPlayer)
             }

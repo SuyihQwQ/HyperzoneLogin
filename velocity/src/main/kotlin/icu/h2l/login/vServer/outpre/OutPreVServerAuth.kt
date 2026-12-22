@@ -37,6 +37,7 @@ import icu.h2l.api.player.ClientLoginIdentity
 import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.LoginSuccessIdentityHintRegistry
+import icu.h2l.api.player.ProfileSkinReadinessRegistry
 import icu.h2l.login.util.debugOutPreTrace
 import icu.h2l.api.player.getChannel
 import icu.h2l.api.vServer.HyperZoneVServerAdapter
@@ -73,10 +74,42 @@ class OutPreVServerAuth(
     private val states = ConcurrentHashMap<Channel, OutPreState>()
     private val initialJoinSessions = ConcurrentHashMap<Channel, OutPreInitialJoinSession>()
 
-    private companion object {
-        private const val FLOODGATE_SKIN_WAIT_MILLIS: Long = 2_000L
+    internal companion object {
+        internal const val FLOODGATE_SKIN_WAIT_MILLIS: Long = 2_000L
+        internal const val BOUND_FLOODGATE_SKIN_GRACE_MILLIS: Long = 500L
+        internal const val NETEASE_SKIN_PACKET_GRACE_MILLIS: Long = 1_200L
+        internal const val NETEASE_SKIN_PROCESS_TIMEOUT_MILLIS: Long = 6_000L
         private const val FLOODGATE_SKIN_POLL_MILLIS: Long = 50L
         private const val IDENTITY_RECONNECT_COOLDOWN_MILLIS: Long = 15_000L
+
+        /**
+         * 判断皮肤等待循环是否继续。
+         *
+         * - 已有 textures：立即放行；
+         * - 网易原始皮肤（`hzl:skin`）：未收到包时只等短宽限（persona/无皮肤不会白等），
+         *   收到后等待 MineSkin 完成，失败立即放行，处理最长 6s；
+         * - 普通 Floodgate：等待上游写入 textures，最多默认 2s。
+         */
+        internal fun decideSkinWait(
+            elapsedMillis: Long,
+            defaultTimeoutMillis: Long,
+            netease: Boolean,
+            rawState: ProfileSkinReadinessRegistry.State?,
+            hasTextures: Boolean,
+        ): Boolean {
+            if (hasTextures) {
+                return false
+            }
+            if (netease) {
+                return when (rawState) {
+                    ProfileSkinReadinessRegistry.State.FAILED -> false
+                    ProfileSkinReadinessRegistry.State.RECEIVED,
+                    ProfileSkinReadinessRegistry.State.COMPLETED -> elapsedMillis < NETEASE_SKIN_PROCESS_TIMEOUT_MILLIS
+                    null -> elapsedMillis < NETEASE_SKIN_PACKET_GRACE_MILLIS
+                }
+            }
+            return elapsedMillis < defaultTimeoutMillis
+        }
     }
 
     private val identityReconnectAttempts = ConcurrentHashMap<UUID, Long>()
@@ -296,11 +329,14 @@ class OutPreVServerAuth(
 
     /**
      * Floodgate/基岩版皮肤等待：Geyser 在 Java 登录完成后才上传 Bedrock 皮肤，
-     * 若 HZL 立刻把玩家转发到后端，后端/其他 Java 客户端会先看到默认皮肤。
+     * 网易基岩版还会经 `hzl:skin` 异步调用 MineSkin 生成签名纹理。若 HZL 立刻把玩家转发到后端，
+     * 后端/其他 Java 客户端会先看到默认皮肤，本人也可能错过 self replay 窗口。
      *
-     * 对 Floodgate 玩家，在离开等待区/连接目标服前短暂等待代理玩家档案出现 `textures`
-     * （最多 [timeoutMillis]），让转发档案带上皮肤；非 Floodgate 或代理玩家 UUID 与
-     * Floodgate 身份不一致时立即放行，不增加延迟。
+     * 等待策略：
+     * - 普通 Floodgate：等待代理玩家档案出现 `textures`，最多 [timeoutMillis]（默认 2s）；
+     * - 网易基岩版：通过 [ProfileSkinReadinessRegistry] 感知 `hzl:skin` 是否已收到/处理完成，
+     *   未收到时只等短宽限（persona/无皮肤不白等），收到后等 MineSkin 完成（最长 6s），失败立即放行；
+     * - 无论代理 UUID 是否与登录身份一致，都按上述策略等待（皮肤写入的是当前活动身份）。
      */
     internal fun runWhenFloodgateSkinReady(
         player: ConnectedPlayer,
@@ -313,15 +349,38 @@ class OutPreVServerAuth(
             return
         }
         val started = AtomicBoolean(false)
-        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        val startNanos = System.nanoTime()
+        val rawKey = hyperPlayer.loginIdentity.uuid
+        // 代理身份与登录身份不同（已绑定其他档案/Floodgate linked Java 账号）时，
+        // 普通 Floodgate 上游 applier 可能不会命中；只等短宽限，避免每次登录白等 2s。
+        // 网易原始皮肤若在宽限内到达/标记，会按 NETEASE 分支继续等待 MineSkin。
+        val activeMatchesLogin = hyperPlayer.activeInGameProfile?.uuid?.let {
+            it == hyperPlayer.loginIdentity.uuid
+        } ?: true
+        val effectiveTimeoutMillis = if (activeMatchesLogin) {
+            timeoutMillis
+        } else {
+            minOf(timeoutMillis, BOUND_FLOODGATE_SKIN_GRACE_MILLIS)
+        }
+        fun release() {
+            if (started.compareAndSet(false, true)) {
+                action()
+            }
+        }
         fun poll() {
             if (!player.isActive) {
                 return
             }
-            if (hasTextures(player) || System.nanoTime() >= deadlineNanos) {
-                if (started.compareAndSet(false, true)) {
-                    action()
+            val rawState = ProfileSkinReadinessRegistry.state(rawKey)
+            val netease = isNeteaseSkin(hyperPlayer, rawState)
+            val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+            val texturesReady = hasTextures(player)
+            if (!decideSkinWait(elapsedMillis, effectiveTimeoutMillis, netease, rawState, texturesReady)) {
+                debugOutPreTrace {
+                    "outpre.skin-wait release channel=${player.getChannel().id()} player=${player.username} " +
+                        "elapsedMs=$elapsedMillis netease=$netease rawState=$rawState textures=$texturesReady"
                 }
+                release()
                 return
             }
             player.connection.eventLoop().schedule({ poll() }, FLOODGATE_SKIN_POLL_MILLIS, TimeUnit.MILLISECONDS)
@@ -330,17 +389,21 @@ class OutPreVServerAuth(
     }
 
     private fun shouldWaitForFloodgateSkin(player: ConnectedPlayer, hyperPlayer: HyperZonePlayer): Boolean {
-        val loginMethod = hyperPlayer.loginMethod
-        val isFloodgate = hyperPlayer.authChannelId == "floodgate" ||
-            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL ||
-            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_NETEASE
-        if (!isFloodgate || hasTextures(player)) {
+        if (hasTextures(player)) {
             return false
         }
-        // Floodgate 的 VelocitySkinApplier 按 Floodgate UUID 查找代理玩家；
-        // 若 HZL 已把代理身份替换成不同 UUID（如默认 HZL 身份），等待也不会命中，交给后续事件/属性兜底。
-        val activeUuid = hyperPlayer.activeInGameProfile?.uuid
-        return activeUuid == null || activeUuid == hyperPlayer.loginIdentity.uuid
+        val loginMethod = hyperPlayer.loginMethod
+        return hyperPlayer.authChannelId == "floodgate" ||
+            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL ||
+            loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_NETEASE
+    }
+
+    private fun isNeteaseSkin(
+        hyperPlayer: HyperZonePlayer,
+        rawState: ProfileSkinReadinessRegistry.State?,
+    ): Boolean {
+        return rawState != null ||
+            hyperPlayer.loginMethod?.kind == HyperZoneLoginMethodKind.FLOODGATE_NETEASE
     }
 
     private fun hasTextures(player: ConnectedPlayer): Boolean {

@@ -99,6 +99,10 @@ class ProfileSkinSubModule : HyperSubModule {
         })
         authenticatedListener = ProfileSkinAuthenticatedListener(proxy)
         val updateBroadcaster = ProfileSkinUpdateBroadcaster(proxy, api.hyperZonePlayers)
+        selfReplayService = ProfileSkinSelfReplayService(
+            api.hyperZonePlayers,
+            runtimeCache
+        )
         service = ProfileSkinService(
             config,
             cacheRepository,
@@ -107,11 +111,8 @@ class ProfileSkinSubModule : HyperSubModule {
             MineSkinClient(config),
             HyperZoneUserServiceProvider.get(),
             api.hyperZonePlayers,
-            updateBroadcaster
-        )
-        selfReplayService = ProfileSkinSelfReplayService(
-            api.hyperZonePlayers,
-            runtimeCache
+            updateBroadcaster,
+            selfReplayService,
         )
 
         tableManager.createTable()

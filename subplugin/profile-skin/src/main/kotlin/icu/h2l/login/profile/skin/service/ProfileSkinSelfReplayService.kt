@@ -154,6 +154,31 @@ class ProfileSkinSelfReplayService(
         }, SELF_REPLAY_DELAY_MILLIS, TimeUnit.MILLISECONDS)
     }
 
+    /**
+     * 晚到皮肤（网易原始皮肤 / Floodgate 晚到）写入后，若玩家已经进入 PLAY，立即回放一次本人
+     * 玩家列表皮肤，覆盖 CONFIGURATION 阶段错过 self replay 的情况。
+     */
+    fun replaySelf(hyperZonePlayer: HyperZonePlayer) {
+        val player = hyperZonePlayer.getProxyPlayerOrNull() ?: return
+        val connection = runCatching { player.minecraftConnection() }.getOrNull() ?: return
+        connection.mcEventLoop().execute {
+            if (!player.isActive || connection.mcIsClosed()) {
+                return@execute
+            }
+            val state = stateFor(hyperZonePlayer)
+            val textures = resolveReplayTextures(hyperZonePlayer, state.latestTextures.get()) ?: return@execute
+            state.latestTextures.set(textures)
+            sendSelfAddPlayer(
+                hyperZonePlayer = hyperZonePlayer,
+                player = player,
+                textures = textures,
+                forceReplay = true,
+                failureLabel = "Late skin replay",
+                state = state,
+            )
+        }
+    }
+
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
         runCatching { playerAccessor.getByPlayer(event.player) }

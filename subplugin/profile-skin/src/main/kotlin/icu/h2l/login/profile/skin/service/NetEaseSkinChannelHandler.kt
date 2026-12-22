@@ -24,6 +24,7 @@ package icu.h2l.login.profile.skin.service
 import com.google.gson.JsonParser
 import com.velocitypowered.proxy.protocol.packet.PluginMessagePacket
 import icu.h2l.api.player.HyperZonePlayerAccessor
+import icu.h2l.api.player.ProfileSkinReadinessRegistry
 import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -73,6 +74,8 @@ class NetEaseSkinChannelHandler(
         ProfileSkinDebug.log {
             "[ProfileSkinFlow] hzl:skin accepted: player=${hyperPlayer.logLabel}, model=$model, pngBytes=${png.size}"
         }
+        // 核心放行前会查询该状态：已收到则等待 MineSkin 完成，未收到则只做短宽限。
+        ProfileSkinReadinessRegistry.markReceived(hyperPlayer.loginIdentity.uuid)
         service.acceptRawBedrockSkinAsync(hyperPlayer, png, model)
     }
 

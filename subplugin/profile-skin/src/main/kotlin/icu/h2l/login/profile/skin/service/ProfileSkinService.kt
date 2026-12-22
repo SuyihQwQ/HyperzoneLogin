@@ -26,12 +26,14 @@ import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.player.configuration.PlayerFinishConfigurationEvent
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.util.GameProfile
+import icu.h2l.api.event.area.GameAreaEnterEvent
 import icu.h2l.api.event.profile.UserAttachedEvent
 import icu.h2l.api.event.profile.ProfilePropertiesApplyEvent
 import icu.h2l.api.log.error
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
+import icu.h2l.api.player.ProfileSkinReadinessRegistry
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.login.profile.skin.ProfileSkinMessages
 import icu.h2l.login.profile.skin.config.ProfileSkinConfig
@@ -96,12 +98,14 @@ class ProfileSkinService(
     private val restorer: ProfileSkinRestorer,
     private val userService: HyperZoneUserService,
     private val playerAccessor: HyperZonePlayerAccessor,
-    private val updateBroadcaster: ProfileSkinUpdateBroadcaster? = null
+    private val updateBroadcaster: ProfileSkinUpdateBroadcaster? = null,
+    private val selfReplayService: ProfileSkinSelfReplayService? = null,
 ) {
     private val pendingSkinBindings = ConcurrentHashMap<HyperZonePlayer, UUID>()
     private val playersWithSkinProcessingPrompt = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
     private val processedRawSkinKeys = ConcurrentHashMap<HyperZonePlayer, String>()
     private val pendingRawSkinBroadcasts = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
+    private val pendingLateSkinBroadcasts = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
     private val rawSkinExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "profile-skin-netease").apply { isDaemon = true }
     }
@@ -142,7 +146,7 @@ class ProfileSkinService(
             }
             event.textures = trustedUpstreamTextures
             if (lateFloodgateUpdate) {
-                broadcastLateSkinUpdate(event.hyperZonePlayer)
+                scheduleLateSkinBroadcast(event.hyperZonePlayer)
             } else {
                 notifyProcessingReady(event.hyperZonePlayer)
             }
@@ -170,7 +174,7 @@ class ProfileSkinService(
                     }
                     event.textures = cached.textures
                     if (lateFloodgateUpdate) {
-                        broadcastLateSkinUpdate(event.hyperZonePlayer)
+                        scheduleLateSkinBroadcast(event.hyperZonePlayer)
                     } else {
                         notifyProcessingReady(event.hyperZonePlayer)
                     }
@@ -195,7 +199,7 @@ class ProfileSkinService(
                 }
                 event.textures = restored
                 if (lateFloodgateUpdate) {
-                    broadcastLateSkinUpdate(event.hyperZonePlayer)
+                    scheduleLateSkinBroadcast(event.hyperZonePlayer)
                 } else {
                     notifyProcessingReady(event.hyperZonePlayer)
                 }
@@ -231,7 +235,7 @@ class ProfileSkinService(
             }
             event.textures = fallbackTextures
             if (lateFloodgateUpdate) {
-                broadcastLateSkinUpdate(event.hyperZonePlayer)
+                scheduleLateSkinBroadcast(event.hyperZonePlayer)
             } else {
                 notifyProcessingReadyWithFallback(event.hyperZonePlayer)
             }
@@ -254,6 +258,7 @@ class ProfileSkinService(
     fun acceptRawBedrockSkinAsync(hyperZonePlayer: HyperZonePlayer, pngBytes: ByteArray, model: String) {
         rawSkinExecutor.execute {
             runCatching { acceptRawBedrockSkin(hyperZonePlayer, pngBytes, model) }.onFailure { throwable ->
+                ProfileSkinReadinessRegistry.markFailed(hyperZonePlayer.loginIdentity.uuid)
                 warn {
                     "[ProfileSkinFlow] raw NetEase skin failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
                 }
@@ -263,6 +268,7 @@ class ProfileSkinService(
 
     internal fun acceptRawBedrockSkin(hyperZonePlayer: HyperZonePlayer, pngBytes: ByteArray, model: String) {
         if (pngBytes.isEmpty()) return
+        ProfileSkinReadinessRegistry.markReceived(hyperZonePlayer.loginIdentity.uuid)
         val normalized = ProfileSkinModel.normalize(model)
         val digest = MessageDigest.getInstance("SHA-256").digest(pngBytes)
             .joinToString("") { "%02x".format(it) }
@@ -297,69 +303,144 @@ class ProfileSkinService(
             scheduleRawSkinBroadcast(hyperZonePlayer)
         } catch (throwable: Throwable) {
             processedRawSkinKeys.remove(hyperZonePlayer, sourceHash)
+            ProfileSkinReadinessRegistry.markFailed(hyperZonePlayer.loginIdentity.uuid)
             throw throwable
         }
     }
 
     /**
      * 原始网易皮肤在登录/CONFIGURATION 阶段到达时，目标玩家可能尚未进入 PLAY。
-     * 立即广播一次（对已在 PLAY 的接收者生效），并延迟到配置完成后再补广播一次，
-     * 避免 UpsertPlayerInfo 在 CONFIGURATION 阶段被客户端忽略。
+     * 记录为待广播并立即尝试一次；随后按延迟重试，直到代理档案写入成功（玩家已进入 PLAY
+     * 或后续收到 GameAreaEnter/FinishConfiguration 事件），避免 UpsertPlayerInfo 在 CONFIGURATION
+     * 阶段被客户端忽略后不再刷新。
      */
     private fun scheduleRawSkinBroadcast(hyperZonePlayer: HyperZonePlayer) {
-        if (hyperZonePlayer.hasAttachedUser()) {
-            broadcastLateSkinUpdate(hyperZonePlayer)
-        } else {
-            pendingRawSkinBroadcasts.add(hyperZonePlayer)
+        pendingRawSkinBroadcasts.add(hyperZonePlayer)
+        tryBroadcastRawSkin(hyperZonePlayer)
+        if (pendingRawSkinBroadcasts.contains(hyperZonePlayer)) {
+            scheduleBroadcastRetries(hyperZonePlayer, raw = true)
         }
-        CompletableFuture.delayedExecutor(1200, TimeUnit.MILLISECONDS).execute {
-            runCatching {
-                if (!hyperZonePlayer.hasAttachedUser()) return@execute
-                val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return@execute
-                if (!proxyPlayer.isActive) return@execute
-                pendingRawSkinBroadcasts.remove(hyperZonePlayer)
-                broadcastLateSkinUpdate(hyperZonePlayer)
-            }.onFailure { throwable ->
-                warn {
-                    "[ProfileSkinFlow] delayed raw skin broadcast failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
+    }
+
+    /**
+     * 晚到 Floodgate 皮肤：与网易原始皮肤相同，需要跨越 CONFIGURATION → PLAY 窗口重试。
+     */
+    private fun scheduleLateSkinBroadcast(hyperZonePlayer: HyperZonePlayer) {
+        pendingLateSkinBroadcasts.add(hyperZonePlayer)
+        tryBroadcastLateSkin(hyperZonePlayer)
+        if (pendingLateSkinBroadcasts.contains(hyperZonePlayer)) {
+            scheduleBroadcastRetries(hyperZonePlayer, raw = false)
+        }
+    }
+
+    private fun scheduleBroadcastRetries(hyperZonePlayer: HyperZonePlayer, raw: Boolean) {
+        BROADCAST_RETRY_DELAYS_MILLIS.forEach { delayMillis ->
+            CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS).execute {
+                runCatching {
+                    if (raw) {
+                        tryBroadcastRawSkin(hyperZonePlayer)
+                    } else {
+                        tryBroadcastLateSkin(hyperZonePlayer)
+                    }
+                }.onFailure { throwable ->
+                    warn {
+                        "[ProfileSkinFlow] delayed skin broadcast failed: player=${hyperZonePlayer.logLabel}, raw=$raw, reason=${throwable.message}"
+                    }
                 }
             }
         }
     }
 
+    private fun tryBroadcastRawSkin(hyperZonePlayer: HyperZonePlayer): Boolean {
+        if (!pendingRawSkinBroadcasts.contains(hyperZonePlayer)) {
+            return true
+        }
+        if (tryBroadcastLateSkinInternal(hyperZonePlayer)) {
+            pendingRawSkinBroadcasts.remove(hyperZonePlayer)
+            ProfileSkinReadinessRegistry.markCompleted(hyperZonePlayer.loginIdentity.uuid)
+            replaySelfIfInPlay(hyperZonePlayer)
+            return true
+        }
+        return false
+    }
+
+    private fun tryBroadcastLateSkin(hyperZonePlayer: HyperZonePlayer): Boolean {
+        if (!pendingLateSkinBroadcasts.contains(hyperZonePlayer)) {
+            return true
+        }
+        if (tryBroadcastLateSkinInternal(hyperZonePlayer)) {
+            pendingLateSkinBroadcasts.remove(hyperZonePlayer)
+            replaySelfIfInPlay(hyperZonePlayer)
+            return true
+        }
+        return false
+    }
+
+    private fun tryBroadcastLateSkinInternal(hyperZonePlayer: HyperZonePlayer): Boolean {
+        if (!hyperZonePlayer.hasAttachedUser()) {
+            return false
+        }
+        val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return false
+        if (!proxyPlayer.isActive) {
+            return false
+        }
+        return broadcastLateSkinUpdate(hyperZonePlayer)
+    }
+
+    private fun replaySelfIfInPlay(hyperZonePlayer: HyperZonePlayer) {
+        val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return
+        if (!proxyPlayer.isActive || !proxyPlayer.currentServer.isPresent) {
+            return
+        }
+        runCatching { selfReplayService?.replaySelf(hyperZonePlayer) }.onFailure { throwable ->
+            ProfileSkinDebug.log {
+                "[ProfileSkinFlow] late self replay failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
+            }
+        }
+    }
+
+    /** 供事件回调与测试触发：重试尚未成功的原始/晚到皮肤广播。 */
+    internal fun retryPendingSkinBroadcasts(hyperZonePlayer: HyperZonePlayer) {
+        tryBroadcastRawSkin(hyperZonePlayer)
+        tryBroadcastLateSkin(hyperZonePlayer)
+    }
+
     @Subscribe
     fun onPlayerFinishConfiguration(event: PlayerFinishConfigurationEvent) {
         val hyperZonePlayer = runCatching { playerAccessor.getByPlayerOrNull(event.player()) }.getOrNull() ?: return
-        if (pendingRawSkinBroadcasts.remove(hyperZonePlayer)) {
-            broadcastLateSkinUpdate(hyperZonePlayer)
-        }
+        retryPendingSkinBroadcasts(hyperZonePlayer)
+    }
+
+    @Subscribe
+    fun onGameAreaEnter(event: GameAreaEnterEvent) {
+        retryPendingSkinBroadcasts(event.hyperZonePlayer)
     }
 
     fun close() {
         rawSkinExecutor.shutdownNow()
         processedRawSkinKeys.clear()
+        pendingRawSkinBroadcasts.clear()
+        pendingLateSkinBroadcasts.clear()
     }
 
     private fun isFloodgateEntry(entryId: String): Boolean {
         return entryId.equals("floodgate", ignoreCase = true)
     }
 
-    private fun broadcastLateSkinUpdate(hyperZonePlayer: HyperZonePlayer) {
-        runCatching {
-            updateBroadcaster?.broadcastSkinUpdate(hyperZonePlayer)
+    private fun broadcastLateSkinUpdate(hyperZonePlayer: HyperZonePlayer): Boolean {
+        return runCatching {
+            updateBroadcaster?.broadcastSkinUpdate(hyperZonePlayer) ?: false
         }.onFailure { throwable ->
             warn {
                 "[ProfileSkinFlow] late skin broadcast failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
             }
-        }
+        }.getOrDefault(false)
     }
 
     @Subscribe
     fun onUserAttached(event: UserAttachedEvent) {
         val player = event.hyperZonePlayer
-        if (pendingRawSkinBroadcasts.remove(player)) {
-            broadcastLateSkinUpdate(player)
-        }
+        retryPendingSkinBroadcasts(player)
         val skinId = pendingSkinBindings.remove(player)
         if (skinId != null) {
             if (bindingService.bind(event.profile.id, skinId)) {
@@ -387,6 +468,7 @@ class ProfileSkinService(
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
+        ProfileSkinReadinessRegistry.clear(event.player.uniqueId)
         runCatching {
             playerAccessor.getByPlayer(event.player)
         }.getOrNull()?.let { hyperZonePlayer ->
@@ -394,6 +476,9 @@ class ProfileSkinService(
             playersWithSkinProcessingPrompt.remove(hyperZonePlayer)
             processedRawSkinKeys.remove(hyperZonePlayer)
             pendingRawSkinBroadcasts.remove(hyperZonePlayer)
+            pendingLateSkinBroadcasts.remove(hyperZonePlayer)
+            ProfileSkinReadinessRegistry.clear(hyperZonePlayer.loginIdentity.uuid)
+            ProfileSkinReadinessRegistry.clear(hyperZonePlayer.loginSuccessIdentity.uuid)
             runtimeCache.remove(hyperZonePlayer)
         }
     }
@@ -646,5 +731,10 @@ class ProfileSkinService(
     private fun notifyNoSkin(player: HyperZonePlayer) {
         playersWithSkinProcessingPrompt.remove(player)
         player.sendMessage(ProfileSkinMessages.noSkin(player))
+    }
+
+    private companion object {
+        /** 晚到皮肤广播重试时间点（毫秒）：覆盖 CONFIGURATION → 连接目标服 → PLAY 的窗口。 */
+        private val BROADCAST_RETRY_DELAYS_MILLIS: LongArray = longArrayOf(500L, 1_500L, 3_000L, 5_000L)
     }
 }

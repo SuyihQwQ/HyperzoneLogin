@@ -45,7 +45,7 @@ region = "region"
 1. 删除 Velocity `plugins/` 下的 `ipjoin-broadcast-velocity-*.jar`（如使用内置模块，也无需再放独立版）。
 2. 将原 `plugins/ipjoin-broadcast/config.toml` 的 `[cache]` 与 `[location]` 段复制到 `plugins/hyperzonelogin/ipjoin-broadcast.toml`（`[messages]` 段不再使用）。
 3. 原 `[messages].broadcast` 模板改写为 MiniMessage 并放入 `plugins/hyperzonelogin/messages/ipjoin-broadcast/zh_cn.toml` 的 `broadcast` 键（新模板请加入 `<login-method>` 占位符）；默认已内置含登录方式的文案。
-4. 如使用网易基岩版，需要同时更新 GeyserNeteaseExtension（当前同步 1.13.0，适配 Geyser 2.12.2 / 网易协议 898，发送 `hzl:client-type` 标记）。
+4. 如使用网易基岩版，需要同时更新 GeyserNeteaseExtension（当前同步 1.13.5，适配 Geyser 2.12.2 / 网易协议 898，发送 `hzl:client-type` 标记）。
 5. 重启或 `/hzl reload`。
 
 与独立版的差异

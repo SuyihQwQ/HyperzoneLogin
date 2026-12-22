@@ -22,6 +22,7 @@
 package icu.h2l.login.profile.skin.service
 
 import com.velocitypowered.api.command.CommandSource
+import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageService
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.Optional
 import java.util.UUID
 
 class ProfileSkinServiceLateFloodgateTest {
@@ -77,6 +79,10 @@ class ProfileSkinServiceLateFloodgateTest {
         val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
         every { hyperPlayer.hasAttachedUser() } returns true
         every { hyperPlayer.logLabel } returns "BedrockPlayer"
+        val proxyPlayer = mockk<Player>(relaxed = true)
+        every { proxyPlayer.isActive } returns true
+        every { proxyPlayer.currentServer } returns Optional.empty()
+        every { hyperPlayer.getProxyPlayerOrNull() } returns proxyPlayer
 
         val cacheRepository = mockk<ProfileSkinCacheRepository>(relaxed = true)
         every { cacheRepository.findLatestBySourceHash(any()) } returns null
@@ -87,6 +93,7 @@ class ProfileSkinServiceLateFloodgateTest {
         val userService = mockk<HyperZoneUserService>(relaxed = true)
         val playerAccessor = mockk<HyperZonePlayerAccessor>(relaxed = true)
         val broadcaster = mockk<ProfileSkinUpdateBroadcaster>(relaxed = true)
+        every { broadcaster.broadcastSkinUpdate(hyperPlayer) } returns true
 
         val service = ProfileSkinService(
             config = ProfileSkinConfig(),

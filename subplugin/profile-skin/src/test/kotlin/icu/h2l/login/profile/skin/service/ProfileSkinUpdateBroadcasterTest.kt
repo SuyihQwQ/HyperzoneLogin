@@ -35,6 +35,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.UUID
@@ -80,6 +81,7 @@ class ProfileSkinUpdateBroadcasterTest {
         every { hyperPlayer.getApplyGameProfile() } returns profile
         every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
         every { hyperPlayer.logLabel } returns "BedrockPlayer"
+        every { targetProxy.isActive } returns true
 
         val modern = recipient("JavaModern", ProtocolVersion.MINECRAFT_1_21, attached = true)
         val legacy = recipient("JavaLegacy", ProtocolVersion.MINECRAFT_1_19_1, attached = true)
@@ -98,7 +100,7 @@ class ProfileSkinUpdateBroadcasterTest {
         val sent = mutableListOf<Pair<Player, Any>>()
         val broadcaster = ProfileSkinUpdateBroadcaster(proxy, accessor) { player, packet -> sent += player to packet }
 
-        broadcaster.broadcastSkinUpdate(hyperPlayer)
+        assertTrue(broadcaster.broadcastSkinUpdate(hyperPlayer))
 
         verify(exactly = 1) { targetProxy.setGameProfileProperties(listOf(texture)) }
         assertEquals(listOf(modern, legacy), sent.map { it.first })
@@ -124,8 +126,26 @@ class ProfileSkinUpdateBroadcasterTest {
             mockk<HyperZonePlayerAccessor>(relaxed = true),
         ) { player, packet -> sent += player to packet }
 
-        broadcaster.broadcastSkinUpdate(hyperPlayer)
+        assertFalse(broadcaster.broadcastSkinUpdate(hyperPlayer))
 
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `broadcast returns false when target proxy is inactive`() {
+        val proxy = mockk<ProxyServer>(relaxed = true)
+        val targetProxy = mockk<Player>(relaxed = true)
+        every { targetProxy.isActive } returns false
+        val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
+        every { hyperPlayer.getApplyGameProfile() } returns profile
+        every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
+        val sent = mutableListOf<Pair<Player, Any>>()
+        val broadcaster = ProfileSkinUpdateBroadcaster(
+            proxy,
+            mockk<HyperZonePlayerAccessor>(relaxed = true),
+        ) { player, packet -> sent += player to packet }
+
+        assertFalse(broadcaster.broadcastSkinUpdate(hyperPlayer))
         assertTrue(sent.isEmpty())
     }
 

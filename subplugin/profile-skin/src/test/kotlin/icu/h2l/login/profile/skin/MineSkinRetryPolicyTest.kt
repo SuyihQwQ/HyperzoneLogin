@@ -21,7 +21,10 @@
 
 package icu.h2l.login.profile.skin
 
+import icu.h2l.login.profile.skin.net.isRetryableMineSkinStatus
+import icu.h2l.login.profile.skin.net.resolveMineSkinRetryDelayMillis
 import icu.h2l.login.profile.skin.net.shouldRetryUploadAfterUrlReadFailure
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -53,5 +56,24 @@ class MineSkinRetryPolicyTest {
 
         assertFalse(shouldRetryUploadAfterUrlReadFailure(429, body))
     }
-}
 
+    @Test
+    fun `only transient MineSkin statuses are retryable`() {
+        assertTrue(isRetryableMineSkinStatus(408))
+        assertTrue(isRetryableMineSkinStatus(429))
+        assertTrue(isRetryableMineSkinStatus(500))
+        assertTrue(isRetryableMineSkinStatus(503))
+        assertFalse(isRetryableMineSkinStatus(400))
+        assertFalse(isRetryableMineSkinStatus(404))
+    }
+
+    @Test
+    fun `retry delay uses Retry-After header and rate limit body with cap`() {
+        assertEquals(2_000L, resolveMineSkinRetryDelayMillis("2", null))
+        assertEquals(3_000L, resolveMineSkinRetryDelayMillis("10", null))
+        assertEquals(500L, resolveMineSkinRetryDelayMillis("0", null))
+        val body = """{"success":false,"rateLimit":{"delay":{"millis":6000,"seconds":6}}}"""
+        assertEquals(3_000L, resolveMineSkinRetryDelayMillis(null, body))
+        assertEquals(1_000L, resolveMineSkinRetryDelayMillis(null, "{}"))
+    }
+}

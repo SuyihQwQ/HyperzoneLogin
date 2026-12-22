@@ -5,6 +5,9 @@ It is designed for servers that need to support multiple login flows under one u
 
 **Languages:** [English](README.md) | [简体中文](README.zh-CN.md)
 
+> **Recommended to use with [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease).**
+> This HyperZoneLogin fork is built to pair with that GeyserNetease fork for Minecraft China (NetEase) Bedrock clients: it provides NetEase 3.10 / Bedrock 1.21.130 (protocol 898) support, the `hzl:client-type` marker and the `hzl:skin` NetEase skin bridge used by `auth-floodgate` and `profile-skin`.
+
 [![GitHub Release](https://img.shields.io/github/v/release/HyperZoneLogin/HyperzoneLogin?label=Release)](https://github.com/HyperZoneLogin/HyperzoneLogin/releases)
 [![License](https://img.shields.io/github/license/HyperZoneLogin/HyperzoneLogin?label=License)](./LICENSE)
 [![Discord](https://img.shields.io/discord/1492467475810484244.svg?logo=discord&label=Discord)](https://discord.gg/dCAeNyR9TA)

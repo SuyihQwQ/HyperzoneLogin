@@ -95,6 +95,45 @@ internal fun shouldRetryUploadAfterUrlReadFailure(statusCode: Int, body: String)
     }
 }
 
+private const val MINE_SKIN_MAX_RETRIES = 1
+private const val MINE_SKIN_MIN_RETRY_DELAY_MILLIS = 500L
+private const val MINE_SKIN_DEFAULT_RETRY_DELAY_MILLIS = 1_000L
+private const val MINE_SKIN_MAX_RETRY_DELAY_MILLIS = 3_000L
+
+/**
+ * MineSkin 请求失败时是否属于可重试的瞬时错误（限流/超时/服务端错误）。
+ */
+internal fun isRetryableMineSkinStatus(statusCode: Int): Boolean {
+    return statusCode == 408 || statusCode == 429 || statusCode in 500..599
+}
+
+/**
+ * 解析 MineSkin 瞬时限流/服务端错误后的重试等待时间。
+ *
+ * 优先使用 `Retry-After` 响应头（秒），其次使用 V2 响应体 `rateLimit.delay.millis`；
+ * 最终限制在 [MINE_SKIN_MIN_RETRY_DELAY_MILLIS]..[MINE_SKIN_MAX_RETRY_DELAY_MILLIS]，避免阻塞登录线程过久。
+ */
+internal fun resolveMineSkinRetryDelayMillis(
+    retryAfterHeader: String?,
+    body: String?,
+): Long {
+    val fromHeader = retryAfterHeader?.trim()?.toLongOrNull()?.let { it * 1_000L }
+    if (fromHeader != null) {
+        return fromHeader.coerceIn(MINE_SKIN_MIN_RETRY_DELAY_MILLIS, MINE_SKIN_MAX_RETRY_DELAY_MILLIS)
+    }
+    val fromBody = runCatching {
+        JsonParser.parseString(body ?: "").asJsonObject
+            .getAsJsonObject("rateLimit")
+            ?.getAsJsonObject("delay")
+            ?.getAsJsonPrimitive("millis")
+            ?.asLong
+    }.getOrNull()
+    if (fromBody != null && fromBody > 0) {
+        return fromBody.coerceIn(MINE_SKIN_MIN_RETRY_DELAY_MILLIS, MINE_SKIN_MAX_RETRY_DELAY_MILLIS)
+    }
+    return MINE_SKIN_DEFAULT_RETRY_DELAY_MILLIS
+}
+
 /**
  * 解析 MineSkin 成功响应中的已签名纹理。
  *
@@ -192,11 +231,7 @@ class MineSkinClient(
             .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
             .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) {
-            throw MineSkinRequestFailedException(MineSkinMethod.URL, response.statusCode(), response.body())
-        }
-        return response.body()
+        return sendWithRetry(MineSkinMethod.URL) { request }
     }
 
     private fun restoreByUpload(source: ProfileSkinSource): String {
@@ -253,11 +288,50 @@ class MineSkinClient(
             .POST(HttpRequest.BodyPublishers.ofByteArray(body))
             .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) {
-            throw MineSkinRequestFailedException(MineSkinMethod.UPLOAD, response.statusCode(), response.body())
+        return sendWithRetry(MineSkinMethod.UPLOAD) { request }
+    }
+
+    private fun sendWithRetry(method: MineSkinMethod, requestFactory: () -> HttpRequest): String {
+        var attempt = 0
+        while (true) {
+            try {
+                val response = httpClient.send(requestFactory(), HttpResponse.BodyHandlers.ofString())
+                if (response.statusCode() in 200..299) {
+                    return response.body()
+                }
+                val failure = MineSkinRequestFailedException(method, response.statusCode(), response.body())
+                if (attempt >= MINE_SKIN_MAX_RETRIES || !isRetryableMineSkinStatus(response.statusCode())) {
+                    throw failure
+                }
+                val delayMillis = resolveMineSkinRetryDelayMillis(
+                    response.headers().firstValue("Retry-After").orElse(null),
+                    response.body(),
+                )
+                warn {
+                    "[ProfileSkinFlow] MineSkin ${method.name} transient failure HTTP ${response.statusCode()}, retrying in ${delayMillis}ms"
+                }
+                sleepBeforeRetry(delayMillis)
+                attempt++
+            } catch (e: java.io.IOException) {
+                if (attempt >= MINE_SKIN_MAX_RETRIES) {
+                    throw e
+                }
+                warn {
+                    "[ProfileSkinFlow] MineSkin ${method.name} IO failure (${e.javaClass.simpleName}: ${e.message}), retrying in ${MINE_SKIN_DEFAULT_RETRY_DELAY_MILLIS}ms"
+                }
+                sleepBeforeRetry(MINE_SKIN_DEFAULT_RETRY_DELAY_MILLIS)
+                attempt++
+            }
         }
-        return response.body()
+    }
+
+    private fun sleepBeforeRetry(delayMillis: Long) {
+        try {
+            Thread.sleep(delayMillis)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("MineSkin retry interrupted", e)
+        }
     }
 
     private fun requireValidSkin(skinUrl: String): ByteArray {
