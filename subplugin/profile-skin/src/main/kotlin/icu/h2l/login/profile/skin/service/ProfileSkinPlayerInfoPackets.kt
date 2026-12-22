@@ -32,10 +32,11 @@ import java.util.EnumSet
  * 供 self skin replay（本人 tab 回放）与皮肤晚到后的全体玩家刷新共用。
  */
 internal object ProfileSkinPlayerInfoPackets {
-    fun modernUpsert(profile: GameProfile): UpsertPlayerInfoPacket {
+    fun modernUpsert(profile: GameProfile, gameMode: Int = 0): UpsertPlayerInfoPacket {
         val entry = UpsertPlayerInfoPacket.Entry(profile.id)
         entry.profile = profile
         entry.latency = 0
+        entry.gameMode = gameMode
         entry.isListed = true
         return UpsertPlayerInfoPacket(
             EnumSet.of(
@@ -47,11 +48,11 @@ internal object ProfileSkinPlayerInfoPackets {
         )
     }
 
-    fun legacyAdd(profile: GameProfile): LegacyPlayerListItemPacket {
+    fun legacyAdd(profile: GameProfile, gameMode: Int = 0): LegacyPlayerListItemPacket {
         val item = LegacyPlayerListItemPacket.Item(profile.id)
             .setName(profile.name)
             .setProperties(profile.properties)
-            .setGameMode(0)
+            .setGameMode(gameMode)
             .setLatency(0)
         return LegacyPlayerListItemPacket(LegacyPlayerListItemPacket.ADD_PLAYER, listOf(item))
     }

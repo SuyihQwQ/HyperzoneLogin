@@ -27,6 +27,7 @@ import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.util.IPropertiesHolder
 import icu.h2l.api.util.PropertiesHolder
 import icu.h2l.login.auth.online.db.EntryBindingStore
+import icu.h2l.login.auth.online.service.YggdrasilUnbindGuard
 import icu.h2l.login.auth.online.util.ChannelIdUtil
 import java.util.*
 
@@ -89,24 +90,33 @@ class YggdrasilHyperZoneCredential(
     override fun bind(userUUID: UUID): Boolean {
         val existing = entryDatabaseHelper.findEntriesByUuid(entryId, authenticatedUUID)
         if (existing.isEmpty()) {
-            return entryDatabaseHelper.createEntry(
+            val created = entryDatabaseHelper.createEntry(
                 entryId = entryId,
                 name = authenticatedName,
                 uuid = authenticatedUUID,
                 pid = userUUID
             )
+            if (created) {
+                YggdrasilUnbindGuard.clear(entryId, authenticatedUUID)
+            }
+            return created
         }
         if (existing.any { it.userUUID != userUUID }) {
             return false
         }
         if (existing.all { it.name == authenticatedName }) {
+            YggdrasilUnbindGuard.clear(entryId, authenticatedUUID)
             return true
         }
-        return entryDatabaseHelper.updateEntryName(
+        val updated = entryDatabaseHelper.updateEntryName(
             entryId = entryId,
             uuid = authenticatedUUID,
             newName = authenticatedName
         )
+        if (updated) {
+            YggdrasilUnbindGuard.clear(entryId, authenticatedUUID)
+        }
+        return updated
     }
 
     /**
@@ -115,7 +125,12 @@ class YggdrasilHyperZoneCredential(
      * 禁止在这里删除 HZL User、删除或切换 InGameProfile，或触发重新建档。
      */
     override fun unbind(userUUID: UUID): Boolean {
-        return entryDatabaseHelper.deleteEntry(entryId, authenticatedUUID, userUUID)
+        val removed = entryDatabaseHelper.deleteEntry(entryId, authenticatedUUID, userUUID)
+        if (removed) {
+            // 显式解绑后抑制下一次登录按联动组自动绑回原 User。
+            YggdrasilUnbindGuard.suppress(entryId, authenticatedUUID)
+        }
+        return removed
     }
 
     /**

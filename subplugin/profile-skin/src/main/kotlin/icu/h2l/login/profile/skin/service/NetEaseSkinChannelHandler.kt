@@ -55,6 +55,7 @@ class NetEaseSkinChannelHandler(
 
     private fun handle(ctx: ChannelHandlerContext, packet: PluginMessagePacket) {
         val content = packet.content()
+        ProfileSkinDebug.log { "[ProfileSkinFlow] hzl:skin received: bytes=${content.readableBytes()}" }
         if (content.readableBytes() <= 0 || content.readableBytes() > MAX_PAYLOAD_BYTES) return
         val bytes = ByteArray(content.readableBytes())
         content.getBytes(content.readerIndex(), bytes)
@@ -68,6 +69,9 @@ class NetEaseSkinChannelHandler(
         if (hyperPlayer == null) {
             ProfileSkinDebug.log { "[ProfileSkinFlow] hzl:skin ignored: no HyperZonePlayer for channel" }
             return
+        }
+        ProfileSkinDebug.log {
+            "[ProfileSkinFlow] hzl:skin accepted: player=${hyperPlayer.logLabel}, model=$model, pngBytes=${png.size}"
         }
         service.acceptRawBedrockSkinAsync(hyperPlayer, png, model)
     }

@@ -27,6 +27,7 @@ import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.net.ClientChannelHandlerRegistry
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.inject.network.listener.NetworkInjectListener
+import icu.h2l.login.inject.network.netty.ClientGameModeTrackerHandler
 import icu.h2l.login.inject.network.netty.ClientTypeMarkerHandler
 import icu.h2l.login.inject.network.netty.HZLChannelInitializer
 import icu.h2l.login.inject.network.netty.HZLServerChannelInitializer
@@ -70,6 +71,10 @@ object VelocityNetworkModule {
         }
         client.registerAfter("h2l_login_success_profile") { channel ->
             ServerLoginSuccessPacketReplacer(channel)
+        }
+        // 观察后端下发的游戏模式，供皮肤 self replay / 晚到广播构造带真实 gameMode 的玩家列表包。
+        client.registerAfter("hzl_game_mode_tracker") { channel ->
+            ClientGameModeTrackerHandler(channel)
         }
         HyperZoneLoginMain.getInstance().setClientChannelHandlers(
             object : ClientChannelHandlerRegistry {

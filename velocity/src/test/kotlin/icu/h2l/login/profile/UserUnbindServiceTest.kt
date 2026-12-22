@@ -26,6 +26,7 @@ import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.db.User
 import icu.h2l.api.player.ClientLoginIdentity
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.api.player.LoginSuccessIdentityHintRegistry
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.util.IPropertiesHolder
@@ -47,6 +48,7 @@ class UserUnbindServiceTest {
 
     @BeforeEach
     fun setUp() {
+        LoginSuccessIdentityHintRegistry.clearAll()
         userService = mockk(relaxed = true)
         messageService = mockk(relaxed = true)
         service = UserUnbindService(userService, messageService)
@@ -59,15 +61,51 @@ class UserUnbindServiceTest {
         val proxyPlayer = mockk<Player>(relaxed = true)
         val player = FakePlayer(credential, proxyPlayer)
         every { userService.getAttachedUser(player) } returns User(userUUID)
+        LoginSuccessIdentityHintRegistry.remember(
+            player.loginIdentity.uuid,
+            ClientLoginIdentity("Other", UUID.randomUUID()),
+        )
 
         val result = service.unbind(player)
 
         assertTrue(result.success)
         assertEquals(userUUID, credential.unboundUserUUID)
+        assertNull(LoginSuccessIdentityHintRegistry.peek(player.loginIdentity.uuid))
         verify(exactly = 1) { proxyPlayer.disconnect(any()) }
         verify(exactly = 0) { userService.mergeUsers(any(), any()) }
         verify(exactly = 0) { userService.createUser(any<HyperZoneCredential>()) }
         verify(exactly = 0) { userService.attachUser(any(), any()) }
+        verify(exactly = 1) { messageService.render(player, "unbind.disconnected") }
+    }
+
+    @Test
+    fun `unbind does not delete binding when proxy player is unavailable`() {
+        val userUUID = UUID.randomUUID()
+        val credential = FakeCredential()
+        val player = FakePlayer(credential, proxyPlayer = null)
+        every { userService.getAttachedUser(player) } returns User(userUUID)
+
+        val result = service.unbind(player)
+
+        assertFalse(result.success)
+        assertNull(credential.unboundUserUUID)
+        verify(exactly = 0) { userService.mergeUsers(any(), any()) }
+        verify(exactly = 0) { userService.createUser(any<HyperZoneCredential>()) }
+    }
+
+    @Test
+    fun `offline unbind uses offline disconnect message`() {
+        val userUUID = UUID.randomUUID()
+        val credential = FakeCredential(channelId = "offline")
+        val proxyPlayer = mockk<Player>(relaxed = true)
+        val player = FakePlayer(credential, proxyPlayer)
+        every { userService.getAttachedUser(player) } returns User(userUUID)
+
+        val result = service.unbind(player)
+
+        assertTrue(result.success)
+        verify(exactly = 1) { messageService.render(player, "unbind.disconnected-offline") }
+        verify(exactly = 1) { proxyPlayer.disconnect(any()) }
     }
 
     @Test
@@ -102,8 +140,8 @@ class UserUnbindServiceTest {
 
     private class FakeCredential(
         private val unsupported: Boolean = false,
+        override val channelId: String = "test",
     ) : HyperZoneCredential, IPropertiesHolder by PropertiesHolder() {
-        override val channelId: String = "test"
         override val credentialId: String = "credential"
         var unboundUserUUID: UUID? = null
 
@@ -122,7 +160,7 @@ class UserUnbindServiceTest {
 
     private class FakePlayer(
         private val credential: HyperZoneCredential,
-        private val proxyPlayer: Player,
+        private val proxyPlayer: Player?,
     ) : HyperZonePlayer {
         override val loginIdentity: ClientLoginIdentity = ClientLoginIdentity("UnbindPlayer", UUID.randomUUID())
         override val userUUID: UUID? = null
@@ -132,7 +170,7 @@ class UserUnbindServiceTest {
 
         override fun getSubmittedCredentials(): List<HyperZoneCredential> = listOf(credential)
 
-        override fun getProxyPlayerOrNull(): Player = proxyPlayer
+        override fun getProxyPlayerOrNull(): Player? = proxyPlayer
 
         override fun sendMessage(message: Component) {
         }

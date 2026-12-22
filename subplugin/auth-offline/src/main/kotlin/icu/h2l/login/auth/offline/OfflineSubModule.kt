@@ -34,6 +34,7 @@ import icu.h2l.login.auth.offline.command.OfflineAuthCommandRegistrar
 import icu.h2l.login.auth.offline.config.AuthOfflineConfigLoader
 import icu.h2l.login.auth.offline.db.OfflineAuthRepository
 import icu.h2l.login.auth.offline.db.OfflineAuthTableManager
+import icu.h2l.login.auth.offline.listener.OfflineLoginIdentityResolveListener
 import icu.h2l.login.auth.offline.listener.OfflinePreLoginListener
 import icu.h2l.login.auth.offline.listener.OfflineSessionAuthListener
 import icu.h2l.login.auth.offline.mail.OfflineAuthEmailSender
@@ -105,6 +106,13 @@ class OfflineSubModule : HyperSubModule {
         proxy.eventManager.register(
             api,
             OfflineProfileLookupListener(
+                repository = offlineAuthRepository,
+                userService = HyperZoneUserServiceProvider.get(),
+            )
+        )
+        proxy.eventManager.register(
+            api,
+            OfflineLoginIdentityResolveListener(
                 repository = offlineAuthRepository,
                 userService = HyperZoneUserServiceProvider.get(),
             )

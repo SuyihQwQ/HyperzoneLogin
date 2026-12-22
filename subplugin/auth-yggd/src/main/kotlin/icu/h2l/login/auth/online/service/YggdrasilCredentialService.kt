@@ -183,6 +183,7 @@ class YggdrasilCredentialService(
             if (directRows.any { it.name != authenticatedName }) {
                 entryDatabaseHelper.updateEntryName(result.entryId, authenticatedUuid, authenticatedName)
             }
+            YggdrasilUnbindGuard.clear(result.entryId, authenticatedUuid)
             return YggdrasilCredentialCommit(
                 credentialToSubmit = yggdrasilCredential(
                     entryId = result.entryId,
@@ -224,6 +225,7 @@ class YggdrasilCredentialService(
                     entryDatabaseHelper.updateEntryName(result.entryId, authenticatedUuid, authenticatedName)
                 }
             }
+            YggdrasilUnbindGuard.clear(result.entryId, authenticatedUuid)
             return YggdrasilCredentialCommit(
                 credentialToSubmit = yggdrasilCredential(
                     entryId = result.entryId,
@@ -268,6 +270,9 @@ class YggdrasilCredentialService(
             uuid = authenticatedUuid,
             pid = createdUser.id,
         )
+        if (bound) {
+            YggdrasilUnbindGuard.clear(result.entryId, authenticatedUuid)
+        }
         if (!bound) {
             // Entry 写入失败时不能通过现有 API 删除已创建 User；记录明确错误并由上层按失败处理。
             // 正常情况下 createEntry 仅在并发冲突/数据库异常时失败，prepare 阶段已排除已有绑定。
@@ -328,6 +333,9 @@ class YggdrasilCredentialService(
      * 指向多个 User 时拒绝自动绑定，交由玩家走手动绑定流程。
      */
     private fun findLinkedProfileId(success: YggdrasilAuthResult.Success): UUID? {
+        if (YggdrasilUnbindGuard.isSuppressed(success.entryId, success.profile.id)) {
+            return null
+        }
         val currentEntry = success.entryId.lowercase()
         val groups = YggdrasilConfigLoader.getConfig().linkGroups.values
         val group = groups.firstOrNull { entries ->

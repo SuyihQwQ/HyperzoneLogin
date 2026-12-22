@@ -92,5 +92,10 @@ Auth Offline 模块 (hzl-auth-offline)
 开发者提示
 -----------
 - 若要在主插件中使用或测试本模块，请以主插件的 `registerModule(...)` 方式注册 `OfflineSubModule`，或直接运行 Velocity 并放置两个插件（主插件 + 本模块）以完成自动集成。
+- 登录成功身份预解析：`OfflineLoginIdentityResolveListener` 监听 `ResolveLoginSuccessIdentityEvent`；离线登录名已绑定到 User 时，等待区桥接流程在发出登录成功包前直接采用该 User 的活动 InGameProfile 身份，避免 `/bindcode use` 绑定到其他 UUID 档案后客户端与服务端实体 UUID 不一致（tab 同名双条目、旁观无法穿墙）。
 
-
+解绑行为
+--------
+- 玩家执行 `/unbind` 时，会删除 `offline_auth` 中当前离线账号记录并断开连接；由于离线账号记录同时承载绑定关系，密码、邮箱、恢复码、TOTP 与短期会话也会一并移除。
+- 离线渠道解绑后使用独立文案 `unbind.disconnected-offline` 提示：重新登录后需先用 `/register` 重新注册（名称/UUID 冲突时会进入待绑定流程），再按等待区提示使用 `/bindcode use [绑定码]` 绑定到目标档案或 `/rename` 新建档案。
+- 解绑不会删除 HZL User / InGameProfile / 其他渠道绑定。

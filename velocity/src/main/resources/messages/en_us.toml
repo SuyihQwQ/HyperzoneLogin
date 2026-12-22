@@ -65,6 +65,7 @@ no-credential = "<red>There is no channel credential available for unbinding.</r
 unsupported = "<red>Unbinding is not supported for the current channel.</red>"
 failed = "<red>Failed to delete the current channel binding. Please contact an administrator.</red>"
 disconnected = "<red>The binding for the current login channel has been deleted and you have been disconnected.</red><gray> Please log in again and use </gray><white>/bindcode use [binding-code]</white><gray> to bind to the target profile.</gray>"
+disconnected-offline = "<red>The binding for the current offline channel has been deleted and you have been disconnected.</red><gray> The offline account's password, email and other authentication data are removed together with the channel account. After logging in again, use </gray><white>/register</white><gray> to register again, or follow the waiting-area prompt and use </gray><white>/bindcode use [binding-code]</white><gray> to bind to the target profile.</gray>"
 
 [hzl]
 reloaded = "<green>Reloaded!</green>"
@@ -120,6 +121,7 @@ ingame-profile-conflict = "<yellow>Verification succeeded, but the in-game ident
 profile-conflict-self = "<red>Another session with the same profile is already playing or entering the game area, so your entry has been blocked.</red><newline/><gray>If you are stuck during profile creation: use </gray><white>/rename [new-name]</white><gray> for a name conflict; if an identity conflict is still reported after renaming, use </gray><white>/bindcode use [binding-code]</white><gray> to complete the binding. If you believe this is a mistake, try again later or contact an administrator.</gray>"
 profile-conflict-other = "<yellow>A duplicate login with the same profile was detected; that session has been blocked from entering the game area.</yellow><gray> If this was not you, please check your account security or contact an administrator.</gray>"
 plugin-conflict = "<red>Login failed: a plugin conflict was detected. Please contact an administrator.</red>"
+identity-changed-reconnect = "<yellow>Your profile identity has changed and will take effect after reconnecting. Disconnecting now; please join the server again.</yellow>"
 
 [backend-auth]
 no-auth-server = "<red>No available authentication waiting server is configured.</red>"

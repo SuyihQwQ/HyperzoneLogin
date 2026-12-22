@@ -31,6 +31,7 @@ import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.database.helper.BindingCodeStore
 import icu.h2l.login.manager.LoginManager
 import icu.h2l.login.message.MessageKeys
+import icu.h2l.login.player.VelocityHyperZonePlayer
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
@@ -193,6 +194,10 @@ class UserBindingCodeService(
 
         val targetUser = userService.getUser(targetUserUUID)
             ?: return Result(false, messages.render(player, MessageKeys.BindCode.USE_INVALID))
+        // 记录合并前当前会话正在使用的游戏内身份；合并后该 IGP 会挂到目标 User 下。
+        // 在线合并时保持当前会话身份不变，避免 HZL 缓存切到目标 User 的活动 IGP 而代理/后端仍是旧身份
+        // （否则皮肤广播等会向客户端写入另一份同名 UUID，导致 tab 双条目并破坏旁观模式）。
+        val currentIdentityId = player.activeInGameProfile?.id
 
         try {
             userService.mergeUsers(attachedUser.id, targetUser.id)
@@ -231,6 +236,12 @@ class UserBindingCodeService(
         }
         if (attached == null) {
             return Result(false, messages.render(player, MessageKeys.BindCode.USE_ATTACH_FAILED))
+        }
+        if (currentIdentityId != null) {
+            val currentIdentity = runCatching { userService.getInGameProfile(currentIdentityId) }.getOrNull()
+            if (currentIdentity != null && currentIdentity.userUUID == targetUser.id) {
+                (player as? VelocityHyperZonePlayer)?.bindActiveInGameProfile(currentIdentity)
+            }
         }
 
         if (!store.consume(code)) {

@@ -265,6 +265,10 @@ subprojects {
             name = "velocityctdSnapshots"
             url = uri("https://repo.velocityctd.com/snapshots")
         }
+        maven {
+            name = "velocityctdReleases"
+            url = uri("https://repo.velocityctd.com/releases")
+        }
     }
 
     tasks.withType(ProcessResources::class.java).configureEach {

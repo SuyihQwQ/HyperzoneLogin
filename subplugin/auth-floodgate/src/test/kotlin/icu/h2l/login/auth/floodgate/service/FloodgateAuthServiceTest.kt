@@ -37,6 +37,7 @@ import icu.h2l.login.auth.floodgate.api.db.FloodgateAuthEntry
 import icu.h2l.login.auth.floodgate.db.FloodgateAuthRepository
 import io.mockk.*
 import io.netty.channel.Channel
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -81,6 +82,61 @@ class FloodgateAuthServiceTest {
             repository = repository,
             userService = userService
         )
+    }
+
+    @AfterEach
+    fun tearDown() {
+        FloodgateAutoBindGuard.clearAll()
+    }
+
+    @Test
+    fun `explicit unbind suppression prevents auto bind back to old profile`() {
+        val userUuid = UUID.fromString("55555555-5555-5555-5555-555555555555")
+        val xuid = 5555555555555555L
+        val oldUserUUID = UUID.fromString("66666666-6666-6666-6666-666666666666")
+        floodgateApiHolder.configuredPlayerPrefix = "."
+        floodgateApiHolder.trustedUuids += userUuid
+        every { userService.getUserByGameUuid(userUuid) } returns User(oldUserUUID)
+        every { userService.canCreateUser(any<HyperZoneCredential>()) } returns false
+        FloodgateAutoBindGuard.suppress(xuid)
+
+        val acceptResult = service.acceptInitialProfile(channel, ".BedrockUser", userUuid, xuid)
+        val result = service.complete(channel, player, "BedrockUser")
+
+        assertSame(FloodgateAuthService.VerifyResult.Accepted, acceptResult)
+        assertTrue(result.handled)
+        assertTrue(result.passed)
+        val credential = result.credential as FloodgateHyperZoneCredential
+        assertNull(credential.getBoundUserUUID())
+        assertNull(repository.findProfileIdByXuid(xuid))
+        verify(exactly = 0) { userService.createUser(any<HyperZoneCredential>()) }
+    }
+
+    @Test
+    fun `floodgate credential unbind suppresses auto bind and bind clears it`() {
+        val userUuid = UUID.fromString("77777777-7777-7777-7777-777777777777")
+        val userUUID = UUID.fromString("88888888-8888-8888-8888-888888888888")
+        val xuid = 7777777777777777L
+        val mockRepository = mockk<FloodgateAuthRepository>()
+        every { mockRepository.deleteByXuid(xuid, userUUID) } returns true
+        every { mockRepository.getByXuid(xuid) } returns null
+        every { mockRepository.getByProfileId(userUUID) } returns null
+        every { mockRepository.create("BedrockUser", xuid, userUUID) } returns true
+        every { mockRepository.updateGameUuid(xuid, userUuid) } returns true
+        val credential = FloodgateHyperZoneCredential(
+            repository = mockRepository,
+            trustedName = "BedrockUser",
+            trustedUuid = userUuid,
+            xuid = xuid,
+            suggestedProfileCreateUuid = null,
+            knownUserUUID = userUUID,
+        )
+
+        assertTrue(credential.unbind(userUUID))
+        assertTrue(FloodgateAutoBindGuard.isSuppressed(xuid))
+
+        assertTrue(credential.bind(userUUID))
+        assertFalse(FloodgateAutoBindGuard.isSuppressed(xuid))
     }
 
     @Test

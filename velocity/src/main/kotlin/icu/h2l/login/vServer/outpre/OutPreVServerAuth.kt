@@ -33,8 +33,10 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.proxy.server.VelocityRegisteredServer
 import icu.h2l.api.event.area.PlayerAreaTransitionReason
 import icu.h2l.api.event.vServer.VServerJoinEvent
+import icu.h2l.api.player.ClientLoginIdentity
 import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.api.player.LoginSuccessIdentityHintRegistry
 import icu.h2l.login.util.debugOutPreTrace
 import icu.h2l.api.player.getChannel
 import icu.h2l.api.vServer.HyperZoneVServerAdapter
@@ -52,6 +54,7 @@ import icu.h2l.login.vServer.outpre.session.OutPreInitialJoinSession
 import icu.h2l.login.vServer.outpre.session.OutPreInitialJoinSessionFactory
 import io.netty.channel.Channel
 import net.kyori.adventure.text.Component
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -73,6 +76,92 @@ class OutPreVServerAuth(
     private companion object {
         private const val FLOODGATE_SKIN_WAIT_MILLIS: Long = 2_000L
         private const val FLOODGATE_SKIN_POLL_MILLIS: Long = 50L
+        private const val IDENTITY_RECONNECT_COOLDOWN_MILLIS: Long = 15_000L
+    }
+
+    private val identityReconnectAttempts = ConcurrentHashMap<UUID, Long>()
+
+    /**
+     * 判断客户端已收到的登录成功身份与 attach 后的活动 IGP 是否不一致。
+     *
+     * 仅当登录成功包已发出（等待区桥接流程）时才有意义；阻塞流程会在 success 前使用活动 IGP。
+     */
+    internal fun hasLoginSuccessIdentityMismatch(hyperPlayer: HyperZonePlayer): Boolean {
+        if (!hyperPlayer.hasLoginSuccessBeenSent()) {
+            return false
+        }
+        val active = hyperPlayer.activeInGameProfile ?: return false
+        val success = hyperPlayer.loginSuccessIdentity
+        return active.uuid != success.uuid || active.name != success.name
+    }
+
+    /**
+     * 判断身份不一致时是否应通过“断开重连”让下一次登录使用正式档案身份。
+     *
+     * - 在线玩家：仅 `struck-online-mode=true` 时下一次登录可在 success 前完成 attach（阻塞流程）；
+     * - 离线玩家：下一次桥接登录会由 `ResolveLoginSuccessIdentityEvent` 预解析已绑定档案身份。
+     *
+     * 其他情况（如关闭 struck 的在线玩家）暂不重连，避免无法收敛的重复断开。
+     */
+    internal fun shouldReconnectForIdentityMismatch(hyperPlayer: HyperZonePlayer): Boolean {
+        if (!hasLoginSuccessIdentityMismatch(hyperPlayer)) {
+            return false
+        }
+        return if (hyperPlayer.isOnlinePlayer) {
+            HyperZoneLoginMain.getCoreConfig().vServer.outpre.struckOnlineMode
+        } else {
+            true
+        }
+    }
+
+    /**
+     * 等待区 attach 后若发现客户端登录身份与正式 IGP 不一致，安排一次“提示并断开重连”。
+     *
+     * 客户端自身 UUID/name 由登录成功包固定，无法在会话内修改；若后端使用新的 IGP UUID，
+     * 客户端/服务端实体 UUID 不一致会导致 tab 同名双条目与旁观无法穿墙。
+     * 断开后下一次登录会在 success 前解析/attach 正式身份，从而保持一致。
+     *
+     * @return true 表示已接管本次放行（不要继续 release）；false 表示调用方按原流程继续。
+     */
+    internal fun reconnectForIdentityMismatch(
+        player: ConnectedPlayer,
+        hyperPlayer: HyperZonePlayer,
+    ): Boolean {
+        if (!shouldReconnectForIdentityMismatch(hyperPlayer)) {
+            return false
+        }
+        val key = hyperPlayer.loginIdentity.uuid
+        val now = System.currentTimeMillis()
+        identityReconnectAttempts.entries.removeIf { now - it.value >= IDENTITY_RECONNECT_COOLDOWN_MILLIS }
+        val previous = identityReconnectAttempts.put(key, now)
+        if (previous != null && now - previous < IDENTITY_RECONNECT_COOLDOWN_MILLIS) {
+            logger.warn(
+                "玩家 ${player.username} 登录身份与档案身份不一致，但短时间内已重连过；为避免循环，按原流程放行: loginIdentity=$key, active=${hyperPlayer.activeInGameProfile?.uuid}"
+            )
+            return false
+        }
+
+        hyperPlayer.activeInGameProfile?.let { active ->
+            LoginSuccessIdentityHintRegistry.remember(
+                key,
+                ClientLoginIdentity(active.name, active.uuid),
+            )
+        }
+        val messages = HyperZoneLoginMain.getInstance().messageService
+        val message = messages.render(player, MessageKeys.Player.IDENTITY_CHANGED_RECONNECT)
+        trace(
+            "outpre.identity-mismatch reconnect channel=${player.getChannel().id()} player=${player.username} loginIdentity=$key activeUuid=${hyperPlayer.activeInGameProfile?.uuid} activeName=${hyperPlayer.activeInGameProfile?.name}"
+        )
+        player.connection.eventLoop().schedule({
+            if (!player.isActive) return@schedule
+            player.sendMessage(message)
+            player.connection.eventLoop().schedule({
+                if (player.isActive) {
+                    player.disconnect(message)
+                }
+            }, 600L, TimeUnit.MILLISECONDS)
+        }, 250L, TimeUnit.MILLISECONDS)
+        return true
     }
 
     private fun clearInitialSession(channel: Channel) {
@@ -389,12 +478,20 @@ class OutPreVServerAuth(
         val player = event.player
         val state = states[player.getChannel()] ?: return
         if (!state.inAuthHold && !state.initialFlowPending) {
+            getHyperPlayer(player)?.let { hyperPlayer ->
+                if (!hasLoginSuccessIdentityMismatch(hyperPlayer)) {
+                    identityReconnectAttempts.remove(hyperPlayer.loginIdentity.uuid)
+                    LoginSuccessIdentityHintRegistry.clear(hyperPlayer.loginIdentity.uuid)
+                }
+            }
             clearInitialSession(player.getChannel(), state)
         }
     }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
+        // 保留重连冷却时间戳（不随断线清除），避免身份预解析失败时无限“断开-重连”循环；
+        // 正常进入目标服后由 onServerConnected 清理。
         clearInitialSession(event.player.getChannel())
     }
 

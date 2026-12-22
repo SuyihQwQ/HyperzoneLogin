@@ -29,9 +29,11 @@ import com.velocitypowered.proxy.protocol.packet.LegacyPlayerListItemPacket
 import com.velocitypowered.proxy.protocol.packet.UpsertPlayerInfoPacket
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
+import icu.h2l.api.player.PlayerGameModeTracker
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -45,20 +47,27 @@ class ProfileSkinUpdateBroadcasterTest {
         listOf(texture),
     )
 
+    @AfterEach
+    fun tearDown() {
+        PlayerGameModeTracker.clearAll()
+    }
+
     @Test
-    fun `buildPackets picks packet type by protocol version`() {
+    fun `buildPackets picks packet type by protocol version and keeps game mode`() {
         val broadcaster = ProfileSkinUpdateBroadcaster(
             mockk(relaxed = true),
             mockk<HyperZonePlayerAccessor>(relaxed = true),
         )
 
-        val modern = broadcaster.buildPackets(ProtocolVersion.MINECRAFT_1_21, profile)
+        val modern = broadcaster.buildPackets(ProtocolVersion.MINECRAFT_1_21, profile, gameMode = 3)
         assertEquals(1, modern.size)
-        assertTrue(modern.single() is UpsertPlayerInfoPacket)
+        val modernPacket = modern.single() as UpsertPlayerInfoPacket
+        assertEquals(3, modernPacket.entries.single().gameMode)
 
-        val legacy = broadcaster.buildPackets(ProtocolVersion.MINECRAFT_1_19_1, profile)
+        val legacy = broadcaster.buildPackets(ProtocolVersion.MINECRAFT_1_19_1, profile, gameMode = 3)
         assertEquals(1, legacy.size)
-        assertTrue(legacy.single() is LegacyPlayerListItemPacket)
+        val legacyPacket = legacy.single() as LegacyPlayerListItemPacket
+        assertEquals(3, legacyPacket.items.single().gameMode)
 
         assertTrue(broadcaster.buildPackets(ProtocolVersion.MINECRAFT_1_7_6, profile).isEmpty())
     }
@@ -85,6 +94,7 @@ class ProfileSkinUpdateBroadcasterTest {
             every { it.hasAttachedUser() } returns false
         }
 
+        PlayerGameModeTracker.record(profile.id, 3)
         val sent = mutableListOf<Pair<Player, Any>>()
         val broadcaster = ProfileSkinUpdateBroadcaster(proxy, accessor) { player, packet -> sent += player to packet }
 
@@ -94,11 +104,13 @@ class ProfileSkinUpdateBroadcasterTest {
         assertEquals(listOf(modern, legacy), sent.map { it.first })
         val modernPacket = sent[0].second as UpsertPlayerInfoPacket
         assertEquals(profile, modernPacket.entries.single().profile)
+        assertEquals(3, modernPacket.entries.single().gameMode)
         assertTrue(modernPacket.containsAction(UpsertPlayerInfoPacket.Action.ADD_PLAYER))
         val legacyPacket = sent[1].second as LegacyPlayerListItemPacket
         val legacyItem = legacyPacket.items.single()
         assertEquals(profile.name, legacyItem.name)
         assertEquals(listOf(texture), legacyItem.properties)
+        assertEquals(3, legacyItem.gameMode)
     }
 
     @Test

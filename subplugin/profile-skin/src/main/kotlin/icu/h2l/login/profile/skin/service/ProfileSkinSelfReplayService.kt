@@ -33,10 +33,12 @@ import icu.h2l.api.log.error
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
+import icu.h2l.api.player.PlayerGameModeTracker
 import icu.h2l.login.profile.skin.data.ProfileSkinTextures
 import io.netty.channel.EventLoop
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -128,22 +130,28 @@ class ProfileSkinSelfReplayService(
         val hyperZonePlayer = runCatching {
             playerAccessor.getByPlayer(event.player())
         }.getOrNull() ?: return
-        val state = stateFor(hyperZonePlayer)
-        val textures = resolveReplayTextures(
-            hyperZonePlayer,
-            preferredTextures = state.latestTextures.get()
-        ) ?: return
-        state.latestTextures.set(textures)
-
         val player = event.player()
-        sendSelfAddPlayer(
-            hyperZonePlayer = hyperZonePlayer,
-            player = player,
-            textures = textures,
-            forceReplay = true,
-            failureLabel = "Post-configuration replay",
-            state = state,
-        )
+        val connection = runCatching { player.minecraftConnection() }.getOrNull() ?: return
+        // 延迟到目标服 JoinGame/PlayerInfo 之后执行，确保 PlayerGameModeTracker 已拿到真实游戏模式；
+        // 否则 ADD_PLAYER 默认 gameMode=0 会把旁观模式覆盖成生存，导致旁观无法穿墙。
+        connection.mcEventLoop().schedule({
+            if (!player.isActive || connection.mcIsClosed()) return@schedule
+            val state = stateFor(hyperZonePlayer)
+            val textures = resolveReplayTextures(
+                hyperZonePlayer,
+                preferredTextures = state.latestTextures.get()
+            ) ?: return@schedule
+            state.latestTextures.set(textures)
+
+            sendSelfAddPlayer(
+                hyperZonePlayer = hyperZonePlayer,
+                player = player,
+                textures = textures,
+                forceReplay = true,
+                failureLabel = "Post-configuration replay",
+                state = state,
+            )
+        }, SELF_REPLAY_DELAY_MILLIS, TimeUnit.MILLISECONDS)
     }
 
     @Subscribe
@@ -154,6 +162,10 @@ class ProfileSkinSelfReplayService(
 
     private fun stateFor(hyperZonePlayer: HyperZonePlayer): SelfSkinReplayState =
         replayStates.computeIfAbsent(hyperZonePlayer) { SelfSkinReplayState() }
+
+    private companion object {
+        private const val SELF_REPLAY_DELAY_MILLIS: Long = 100L
+    }
 
     private fun resolveReplayTextures(
         hyperZonePlayer: HyperZonePlayer,
@@ -210,7 +222,8 @@ class ProfileSkinSelfReplayService(
                     if (!forceReplay) state.selfAddPlayerSent.set(false)
                     return@execute
                 }
-                SelfPlayerInfoSkinSender.sendAddPlayer(player, replayProfile, connection)
+                val gameMode = PlayerGameModeTracker.gameModeFor(player) ?: 0
+                SelfPlayerInfoSkinSender.sendAddPlayer(player, replayProfile, connection, gameMode)
                 state.selfAddPlayerSent.set(true)
             } catch (throwable: Throwable) {
                 if (!forceReplay) state.selfAddPlayerSent.set(false)
@@ -226,14 +239,14 @@ private object SelfPlayerInfoSkinSender {
     /**
      * @param connection 已通过反射获取的 MinecraftConnection 实例
      */
-    fun sendAddPlayer(player: Player, profile: GameProfile, connection: Any) {
+    fun sendAddPlayer(player: Player, profile: GameProfile, connection: Any, gameMode: Int) {
         val protocolVersion = player.protocolVersion
         when {
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_19_3) ->
-                connection.mcWrite(ProfileSkinPlayerInfoPackets.modernUpsert(profile))
+                connection.mcWrite(ProfileSkinPlayerInfoPackets.modernUpsert(profile, gameMode))
 
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_8) ->
-                connection.mcWrite(ProfileSkinPlayerInfoPackets.legacyAdd(profile))
+                connection.mcWrite(ProfileSkinPlayerInfoPackets.legacyAdd(profile, gameMode))
 
             else -> ProfileSkinDebug.log {
                 "[ProfileSkinFlow] self ADD_PLAYER skipped: unsupported protocol for skin properties, player=${player.username}, protocol=$protocolVersion"

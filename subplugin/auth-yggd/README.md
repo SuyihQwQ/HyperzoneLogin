@@ -51,3 +51,9 @@ Auth Yggdrasil 模块 (hzl-auth-yggd)
 -----------
 - 若要扩展验证器（比如支持自定义认证协议），可以实现新的 `AuthenticationRequest` 并将其加入 `ConcurrentAuthenticationManager` 的请求列表。
 
+
+解绑行为
+--------
+- 玩家执行 `/unbind` 时，仅删除当前入口（entry）在当前 UUID 下的绑定并断开连接，不删除 HZL User / InGameProfile / 其他入口绑定。
+- 解绑成功后会记录 30 分钟的内存态抑制标记：期间重新登录不会通过 `linkGroups` 按同 UUID 自动挂回组内其他入口的原 User，便于玩家进入等待区后使用 `/bindcode use [绑定码]` 绑定到目标档案或 `/rename` 新建档案。
+- 绑定/建档成功后抑制标记会自动清除；服务重启也会清空该内存态标记。

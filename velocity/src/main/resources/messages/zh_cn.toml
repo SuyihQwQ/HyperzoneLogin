@@ -65,6 +65,7 @@ no-credential = "<red>当前没有可解绑的渠道凭证。</red>"
 unsupported = "<red>当前渠道不支持解绑。</red>"
 failed = "<red>删除当前渠道绑定失败，请联系管理员。</red>"
 disconnected = "<red>当前登录渠道的绑定已删除，你已被断开连接。</red><gray>请重新登录后通过 </gray><white>/bindcode use [绑定码]</white><gray> 绑定到目标档案。</gray>"
+disconnected-offline = "<red>当前离线渠道的绑定已删除，你已被断开连接。</red><gray>该离线账号的密码、邮箱等认证信息会随渠道账号一并移除；重新登录后请先使用 </gray><white>/register</white><gray> 重新注册，或按等待区提示使用 </gray><white>/bindcode use [绑定码]</white><gray> 绑定到目标档案。</gray>"
 
 [hzl]
 reloaded = "<green>重载完成！</green>"
@@ -120,6 +121,7 @@ ingame-profile-conflict = "<yellow>认证已通过，但本次登录身份与已
 profile-conflict-self = "<red>当前已有同一档案的玩家在线或正在进入游戏区，系统暂时阻止你进入游戏区。</red><newline/><gray>如果你其实卡在档案创建流程：名称冲突请先使用 </gray><white>/rename [新注册名]</white><gray>；改名后仍提示身份冲突时，请使用 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定；若认为这是误判，请稍后重试或联系管理员。</gray>"
 profile-conflict-other = "<yellow>检测到同一档案在另一个会话尝试登入，系统已阻止该会话进入游戏区。</yellow><gray>如果这不是你本人操作，请留意账号安全或联系管理员。</gray>"
 plugin-conflict = "<red>登录失败：检测到插件冲突。请联系管理员处理。</red>"
+identity-changed-reconnect = "<yellow>档案身份已切换，需要重新连接后生效。正在为你断开连接，请重新进入服务器。</yellow>"
 
 [backend-auth]
 no-auth-server = "<red>当前未配置可用的认证等待服务器。</red>"

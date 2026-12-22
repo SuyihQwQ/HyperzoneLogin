@@ -98,6 +98,7 @@ class ProfileSkinService(
     private val pendingSkinBindings = ConcurrentHashMap<HyperZonePlayer, UUID>()
     private val playersWithSkinProcessingPrompt = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
     private val processedRawSkinKeys = ConcurrentHashMap<HyperZonePlayer, String>()
+    private val pendingRawSkinBroadcasts = ConcurrentHashMap.newKeySet<HyperZonePlayer>()
     private val rawSkinExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "profile-skin-netease").apply { isDaemon = true }
     }
@@ -264,6 +265,9 @@ class ProfileSkinService(
             .joinToString("") { "%02x".format(it) }
         val source = ProfileSkinSource("hzl-netease-skin://$digest", normalized)
         val sourceHash = sourceHash(source)
+        ProfileSkinDebug.log {
+            "[ProfileSkinFlow] raw NetEase skin accepted: player=${hyperZonePlayer.logLabel}, model=$normalized, pngBytes=${pngBytes.size}, sourceHash=${shortHash(sourceHash)}"
+        }
         if (processedRawSkinKeys.put(hyperZonePlayer, sourceHash) == sourceHash) return
 
         try {
@@ -271,11 +275,12 @@ class ProfileSkinService(
             if (cached != null) {
                 runtimeCache.markResolved(hyperZonePlayer, cached.textures)
                 rememberPendingSkin(hyperZonePlayer, cached.skinId, "netease raw source cache hit")
-                if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer)
+                if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer) else pendingRawSkinBroadcasts.add(hyperZonePlayer)
                 return
             }
 
             val restored = restorer.restoreUploaded(pngBytes, normalized)
+            ProfileSkinDebug.log { "[ProfileSkinFlow] raw NetEase skin MineSkin restore success: player=${hyperZonePlayer.logLabel}" }
             runtimeCache.markResolved(hyperZonePlayer, restored)
             val persisted = persistEligibleCacheEntry(source, restored, sourceHash)
             if (persisted != null) {
@@ -286,7 +291,7 @@ class ProfileSkinService(
                     "[ProfileSkinFlow] netease raw cache persistence failed; textures stay in memory only: player=${hyperZonePlayer.logLabel}"
                 }
             }
-            if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer)
+            if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer) else pendingRawSkinBroadcasts.add(hyperZonePlayer)
         } catch (throwable: Throwable) {
             processedRawSkinKeys.remove(hyperZonePlayer, sourceHash)
             throw throwable
@@ -315,6 +320,9 @@ class ProfileSkinService(
     @Subscribe
     fun onUserAttached(event: UserAttachedEvent) {
         val player = event.hyperZonePlayer
+        if (pendingRawSkinBroadcasts.remove(player)) {
+            broadcastLateSkinUpdate(player)
+        }
         val skinId = pendingSkinBindings.remove(player)
         if (skinId != null) {
             if (bindingService.bind(event.profile.id, skinId)) {
@@ -348,6 +356,7 @@ class ProfileSkinService(
             pendingSkinBindings.remove(hyperZonePlayer)
             playersWithSkinProcessingPrompt.remove(hyperZonePlayer)
             processedRawSkinKeys.remove(hyperZonePlayer)
+            pendingRawSkinBroadcasts.remove(hyperZonePlayer)
             runtimeCache.remove(hyperZonePlayer)
         }
     }

@@ -1004,10 +1004,18 @@ class OfflineAuthService(
      */
     private fun resolveLoginTargetEntry(player: Player): OfflineAuthEntry? {
         val normalizedName = player.username.trim().lowercase(Locale.ROOT)
-        if (normalizedName.isEmpty()) {
+        if (normalizedName.isNotEmpty()) {
+            repository.getByName(normalizedName)?.let { return it }
+        }
+        // 兼容等待区桥接预解析身份：如离线 /rename 后重连，客户端登录成功名已切换为正式档案名，
+        // 但代理连接名可能仍是原登录名；当前名未注册时回退到 loginSuccessIdentity 名称。
+        val resolvedName = runCatching {
+            playerAccessor.getByPlayer(player).loginSuccessIdentity.name
+        }.getOrNull()?.trim()?.lowercase(Locale.ROOT) ?: return null
+        if (resolvedName.isEmpty() || resolvedName == normalizedName) {
             return null
         }
-        return repository.getByName(normalizedName)
+        return repository.getByName(resolvedName)
     }
 
     private fun missingLoginEntryMessage(currentName: String, explicitUsername: String?): Component {

@@ -36,6 +36,7 @@ import icu.h2l.login.auth.online.config.EntryConfig
 import icu.h2l.login.auth.online.db.EntryBindingStore
 import icu.h2l.login.auth.online.db.EntryRecord
 import icu.h2l.login.auth.online.db.EntryTableManager
+import icu.h2l.login.auth.online.credential.YggdrasilHyperZoneCredential
 import icu.h2l.login.auth.online.manager.EntryConfigManager
 import icu.h2l.login.auth.online.record.YggdrasilAuthResult
 import net.kyori.adventure.text.Component
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
 import java.nio.file.Files
@@ -83,6 +85,62 @@ class YggdrasilCredentialServiceTest {
             userService = userService,
             entryDatabaseHelper = entryStore
         )
+    }
+
+    @AfterEach
+    fun tearDown() {
+        YggdrasilUnbindGuard.clearAll()
+    }
+
+    @Test
+    fun `explicit unbind suppression prevents link group auto binding`() {
+        val authenticatedUuid = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        val oldUserUUID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        val newUserUUID = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        val handler = RecordingHyperZonePlayer()
+        setConfigs(
+            entryConfig("mojang", true),
+            entryConfig("littleskin", true),
+        )
+        entryStore.records += EntryRecord("littleskin", "Steve", authenticatedUuid, oldUserUUID)
+        userService.allowResolve("Steve", authenticatedUuid, User(newUserUUID))
+        YggdrasilUnbindGuard.suppress("mojang", authenticatedUuid)
+
+        val result = successResult("mojang", "Steve", authenticatedUuid)
+        val preparation = service.prepareCredentialForSuccessfulAuth(handler, result)
+
+        assertNull(preparation.failureReason)
+        assertNull(preparation.boundUserUUID)
+        assertFalse(preparation.linkGroupBinding)
+        assertTrue(preparation.createAllowed)
+
+        val commit = service.commitPreparedAuth(handler, result, preparation)
+
+        assertNull(commit.failureReason)
+        assertEquals(newUserUUID, commit.credentialToSubmit?.getBoundUserUUID())
+        assertTrue(entryStore.records.any { it.entryId == "mojang" && it.userUUID == newUserUUID })
+        assertFalse(YggdrasilUnbindGuard.isSuppressed("mojang", authenticatedUuid))
+    }
+
+    @Test
+    fun `yggdrasil credential unbind suppresses link group and bind clears it`() {
+        val authenticatedUuid = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
+        val userUUID = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+        entryStore.records += EntryRecord("mojang", "Steve", authenticatedUuid, userUUID)
+        val credential = YggdrasilHyperZoneCredential(
+            entryDatabaseHelper = entryStore,
+            entryId = "mojang",
+            authenticatedName = "Steve",
+            authenticatedUUID = authenticatedUuid,
+            suggestedProfileCreateUuid = null,
+            knownUserUUID = userUUID,
+        )
+
+        assertTrue(credential.unbind(userUUID))
+        assertTrue(YggdrasilUnbindGuard.isSuppressed("mojang", authenticatedUuid))
+
+        assertTrue(credential.bind(userUUID))
+        assertFalse(YggdrasilUnbindGuard.isSuppressed("mojang", authenticatedUuid))
     }
 
     @Test

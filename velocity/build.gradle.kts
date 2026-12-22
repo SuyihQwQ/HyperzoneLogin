@@ -134,6 +134,11 @@ dependencies {
     testImplementation(velocityProxyDependency) {
         exclude(group = "com.velocitypowered", module = "velocity-proxy-log4j2-plugin")
         exclude(group = "com.velocityctd", module = "velocity-proxy-log4j2-plugin")
+        if (velocityCtdBuild) {
+            // CTD 4.4.1-SNAPSHOT 的 POM 声明了未发布到公共仓库的 permission-integration-spi；
+            // 单元测试不加载权限集成实现，排除该运行期依赖以保持 CTD 变体可测试。
+            exclude(group = "com.velocityctd", module = "velocity-permission-integration-spi")
+        }
     }
     testImplementation(libs.nettyAll)
     testImplementation(libs.adventureTextLoggerSlf4j)

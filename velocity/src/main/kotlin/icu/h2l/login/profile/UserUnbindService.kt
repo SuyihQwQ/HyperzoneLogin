@@ -22,6 +22,7 @@
 package icu.h2l.login.profile
 
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.api.player.LoginSuccessIdentityHintRegistry
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.message.MessageService
@@ -94,6 +95,13 @@ class UserUnbindService(
                 messages.render(player, MessageKeys.Unbind.NO_CREDENTIAL),
             )
 
+        // 先确认代理玩家仍在线，避免“绑定已删除但无法断开”的半完成状态。
+        val proxyPlayer = player.getProxyPlayerOrNull()
+            ?: return Result(
+                false,
+                messages.render(player, MessageKeys.Unbind.FAILED),
+            )
+
         val removed = try {
             credential.unbind(user.id)
         } catch (unsupported: UnsupportedOperationException) {
@@ -119,13 +127,15 @@ class UserUnbindService(
             )
         }
 
-        val disconnectMessage = messages.render(player, MessageKeys.Unbind.DISCONNECTED)
-        val proxyPlayer = player.getProxyPlayerOrNull()
-            ?: return Result(
-                false,
-                messages.render(player, MessageKeys.Unbind.FAILED),
-            )
+        // 解绑后不应再把本次连接的旧身份提示带到下一次登录。
+        LoginSuccessIdentityHintRegistry.clear(player.loginIdentity.uuid)
 
+        val disconnectKey = if (credential.channelId == "offline") {
+            MessageKeys.Unbind.DISCONNECTED_OFFLINE
+        } else {
+            MessageKeys.Unbind.DISCONNECTED
+        }
+        val disconnectMessage = messages.render(player, disconnectKey)
         proxyPlayer.disconnect(disconnectMessage)
         return Result(true, disconnectMessage)
     }

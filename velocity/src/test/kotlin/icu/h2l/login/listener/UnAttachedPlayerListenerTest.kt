@@ -270,7 +270,7 @@ class UnAttachedPlayerListenerTest {
         val player = mockk<ConnectedPlayer>(relaxed = true)
         every { player.connection } returns connection
         every { player.username } returns name
-        every { player.currentServer } returns Optional.ofNullable<ServerConnection>(currentServer?.let(::serverConnection))
+        every { player.currentServer } returns castOptional(currentServer?.let(::serverConnection))
         every { player.disconnect(any()) } just runs
 
         val hyperZonePlayer = if (tracked) {
@@ -295,6 +295,14 @@ class UnAttachedPlayerListenerTest {
         every { server.serverInfo } returns ServerInfo(name, InetSocketAddress.createUnresolved("127.0.0.1", port))
         return server
     }
+
+    /**
+     * 官方 Velocity 的 `currentServer` 返回 `Optional<ServerConnection>`，
+     * Velocity-CTD 则协变为 `Optional<VelocityServerConnection>`；测试只需非空/空语义，
+     * 用泛型转换兼容两种编译变体。
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> castOptional(value: Any?): Optional<T> = Optional.ofNullable(value) as Optional<T>
 
     private fun serverConnection(server: RegisteredServer): ServerConnection {
         val connection = mockk<ServerConnection>()

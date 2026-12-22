@@ -17,7 +17,7 @@
 - 监听 `ServerLoginSuccessEvent`，把登录成功包 UUID 改写职责从核心转移到皮肤修复模块
 - 在 `ToBackendPacketReplacer` 与 `GameProfileRequestEvent` 的最终替换阶段，通过 `ProfilePropertiesApplyEvent` 将缓存后的 `textures` 注入最终档案
 - 支持 Floodgate/Bedrock 皮肤（`entryId=floodgate`）：默认按受信任上游签名纹理处理（不调用 MineSkin 修复），写入 `skin_cache` 与内存缓存；玩家已进入游戏区时通过 `UpsertPlayerInfoPacket` / `LegacyPlayerListItemPacket` 向在线玩家广播刷新
-- 网易基岩皮肤：GeyserNetease 在登录完成后通过 `hzl:skin` 自定义负载发送 64×64 PNG（Floodgate Global API 不接受网易登录链，无法走 SkinApplyEvent）。`NetEaseSkinChannelHandler` 接收后由 `ProfileSkinService.acceptRawBedrockSkinAsync` 调用 HZL 自己的 MineSkin `restoreUploaded` 生成 signed textures，走同一缓存/晚到广播链路
+- 网易基岩皮肤：GeyserNetease（当前同步 1.13.0，需 Geyser 2.12.2 / 网易协议 898）在登录完成后通过 `hzl:skin` 自定义负载发送 64×64 PNG（Floodgate Global API 不接受网易登录链，无法走 SkinApplyEvent）。`NetEaseSkinChannelHandler` 接收后由 `ProfileSkinService.acceptRawBedrockSkinAsync` 调用 HZL 自己的 MineSkin `restoreUploaded` 生成 signed textures，走同一缓存/晚到广播链路
 - 核心 `ProfilePropertiesApplySupport` 会合并代理玩家档案上已有的 `properties`（如 Floodgate 写入的 `textures`），避免重建档案时丢失
 - self replay / 晚到广播构造玩家列表包时使用核心 `PlayerGameModeTracker` 记录的真实 gameMode（配置完成 replay 延迟 100ms，等待目标服 JoinGame/PlayerInfo），避免 `ADD_PLAYER` 默认 gameMode=0 覆盖旁观模式导致无法穿墙
 

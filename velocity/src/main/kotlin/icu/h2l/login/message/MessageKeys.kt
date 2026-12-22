@@ -83,6 +83,7 @@ object MessageKeys {
         const val UNSUPPORTED = "unbind.unsupported"
         const val FAILED = "unbind.failed"
         const val DISCONNECTED = "unbind.disconnected"
+        const val DISCONNECTED_OFFLINE = "unbind.disconnected-offline"
     }
 
     object HzlCommand {
@@ -136,6 +137,7 @@ object MessageKeys {
         const val PROFILE_CONFLICT_SELF = "player.profile-conflict-self"
         const val PROFILE_CONFLICT_OTHER = "player.profile-conflict-other"
         const val PLUGIN_CONFLICT = "player.plugin-conflict"
+        const val IDENTITY_CHANGED_RECONNECT = "player.identity-changed-reconnect"
     }
 
     object BackendAuth {

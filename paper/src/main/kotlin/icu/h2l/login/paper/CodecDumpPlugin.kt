@@ -42,10 +42,17 @@ import java.nio.file.Path
 
 /**
  * Paper 服务端插件：把原版 RegistryAccess 的 registry codec + tags 导出成 HZL limbo 协议研究/扩展所需的
- * SNBT 文本（codec_<key>.snbt / tags_<key>.snbt）。当前内置 HzLimbo 已移除，本工具保留用于协议导出。
+ * SNBT 文本（codec_<key>.snbt / tags_<key>.snbt）。当前内置后端为 NanoLimbo（使用 NBT 资源），
+ * 本工具保留用于协议导出、包 id 核对与后续版本资源生成。
  *
  * Paper 的注册表集合与原版不一致（会多出 `paper:` 命名空间的内容，以及 `worldgen/block_state_provider`），
  * 这里在导出时把这些 Paper 专属内容过滤掉，保证与原版客户端兼容。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Paper 依赖后运行本插件：日志会打印 limbo 需要的 clientbound/serverbound 包 id，
+ * `plugins/hzl-codecgen/` 会生成对应版本的 codec/tags SNBT；内置 NanoLimbo 的对应资源位于
+ * `subplugin/backend-nanolimbo/NanoLimbo/src/main/resources/dimension/`（NBT 格式），
+ * 升级 NanoLimbo 时需一并核对 26.4+ 的 `codec_26_4.nbt` / `tags_26_4.nbt` 与协议包 id。
  */
 class CodecDumpPlugin : JavaPlugin() {
 
@@ -72,8 +79,15 @@ class CodecDumpPlugin : JavaPlugin() {
         )
         GameProtocols.CLIENTBOUND_TEMPLATE.details().listPackets { type, id ->
             val name = type.id().toString()
-            if (name in wanted) {
-                logger.info("[codecgen] $name = 0x${id.toString(16)} ($id)")
+            if (name in wanted || name.contains("position") || name.contains("spawn")) {
+                logger.info("[codecgen] clientbound $name = 0x${id.toString(16)} ($id)")
+            }
+        }
+        // helper-chatsession 使用 serverbound CHAT_SESSION_UPDATE 的包 id，一并导出便于核对。
+        GameProtocols.SERVERBOUND_TEMPLATE.details().listPackets { type, id ->
+            val name = type.id().toString()
+            if (name == "minecraft:chat_session_update") {
+                logger.info("[codecgen] serverbound $name = 0x${id.toString(16)} ($id)")
             }
         }
     }
@@ -96,8 +110,9 @@ class CodecDumpPlugin : JavaPlugin() {
         logger.info("[codecgen] dumped codec_$key.snbt (${Files.size(codecOut)}B) + tags_$key.snbt (${Files.size(tagsOut)}B) to $outputDir")
     }
 
-    /** 依据协议号映射 codec 资源键（与旧版 backend-hzlimbo 的 ProtocolVersions.codecKey 保持一致）。 */
+    /** 依据协议号映射 codec 资源键（与旧版 backend-hzlimbo 及内置 NanoLimbo 的 26.4 资源键保持一致）。 */
     private fun codecKey(protocol: Int): String = when {
+        protocol >= 778 -> "26_4"
         protocol >= 777 -> "26_3"
         protocol >= 776 -> "26_2"
         protocol >= 775 -> "26_1"

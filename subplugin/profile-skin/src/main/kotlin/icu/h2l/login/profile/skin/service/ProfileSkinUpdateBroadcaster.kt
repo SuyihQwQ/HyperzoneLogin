@@ -28,6 +28,7 @@ import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
+import icu.h2l.api.player.PlayerGameModeTracker
 import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 
 /**
@@ -63,6 +64,7 @@ class ProfileSkinUpdateBroadcaster(
             }
         }
 
+        val gameMode = PlayerGameModeTracker.gameModeFor(profile.id) ?: 0
         val recipients = runCatching { proxy.allPlayers.toList() }.getOrDefault(emptyList())
         recipients.forEach { recipient ->
             // 只向已 attach 且已连接目标服（PLAY 阶段）的玩家发送玩家列表更新，避免向等待区/配置阶段写 PLAY 包。
@@ -72,7 +74,7 @@ class ProfileSkinUpdateBroadcaster(
             if (!attached || !recipient.currentServer.isPresent) {
                 return@forEach
             }
-            val packets = buildPackets(recipient.protocolVersion, profile)
+            val packets = buildPackets(recipient.protocolVersion, profile, gameMode)
             if (packets.isEmpty()) {
                 return@forEach
             }
@@ -86,13 +88,13 @@ class ProfileSkinUpdateBroadcaster(
         }
     }
 
-    internal fun buildPackets(protocolVersion: ProtocolVersion, profile: GameProfile): List<Any> {
+    internal fun buildPackets(protocolVersion: ProtocolVersion, profile: GameProfile, gameMode: Int = 0): List<Any> {
         return when {
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_19_3) ->
-                listOf(ProfileSkinPlayerInfoPackets.modernUpsert(profile))
+                listOf(ProfileSkinPlayerInfoPackets.modernUpsert(profile, gameMode))
 
             protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_8) ->
-                listOf(ProfileSkinPlayerInfoPackets.legacyAdd(profile))
+                listOf(ProfileSkinPlayerInfoPackets.legacyAdd(profile, gameMode))
 
             else -> emptyList()
         }

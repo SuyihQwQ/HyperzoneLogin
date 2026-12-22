@@ -27,6 +27,7 @@ import icu.h2l.api.db.InGameProfileCandidate
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
+import icu.h2l.api.util.JavaNameUtils
 import icu.h2l.login.auth.floodgate.FloodgateMessages
 import icu.h2l.login.auth.floodgate.config.FloodgateAuthConfig
 import icu.h2l.login.auth.floodgate.credential.FloodgateHyperZoneCredential
@@ -84,7 +85,7 @@ class FloodgateAuthService(
             return VerifyResult.NotFloodgate
         }
 
-        val normalizedUserName = normalizeUserName(userName)
+        val normalizedUserName = normalizeUserName(userName, userUUID)
         trace(
             "acceptInitialProfile floodgate detected channel=$channel rawName=$userName normalizedName=$normalizedUserName userUUID=$userUUID xuid=$xuid"
         )
@@ -150,6 +151,9 @@ class FloodgateAuthService(
 
         return try {
             val existingUserUUID = repository.findProfileIdByXuid(xuid)
+            if (existingUserUUID != null) {
+                FloodgateAutoBindGuard.clear(xuid)
+            }
             val knownUserUUID: UUID? = if (existingUserUUID != null) {
                 val conflictMessage = reconcileExistingBinding(
                     cfg = cfg,
@@ -290,6 +294,10 @@ class FloodgateAuthService(
         if (!cfg.autoBindLinkedUuid) {
             return null
         }
+        if (FloodgateAutoBindGuard.isSuppressed(xuid)) {
+            trace("auto-bind suppressed after explicit unbind xuid=$xuid")
+            return null
+        }
 
         val linkedProfile = userService.getUserByGameUuid(userUUID) ?: return null
         val candidate = InGameProfileCandidate(
@@ -343,6 +351,7 @@ class FloodgateAuthService(
                 "Floodgate 玩家 $userName($xuid) User 已创建，但模块绑定写入失败"
             )
         }
+        FloodgateAutoBindGuard.clear(xuid)
         if (!repository.updateGameUuid(xuid, userUUID)) {
             trace("create profile update game uuid failed xuid=$xuid")
         }
@@ -372,18 +381,18 @@ class FloodgateAuthService(
         sessionHolder.remove(channel)
     }
 
-    private fun normalizeUserName(userName: String): String {
-        if (!currentConfig().stripUsernamePrefix) {
-            return userName
+    private fun normalizeUserName(userName: String, userUUID: UUID): String {
+        val stripped = if (!currentConfig().stripUsernamePrefix) {
+            userName
+        } else {
+            val playerPrefix = floodgateApiHolder.getPlayerPrefix()
+            if (playerPrefix.isBlank() || !userName.startsWith(playerPrefix)) {
+                userName
+            } else {
+                userName.removePrefix(playerPrefix).ifEmpty { userName }
+            }
         }
-
-        val playerPrefix = floodgateApiHolder.getPlayerPrefix()
-        if (playerPrefix.isBlank() || !userName.startsWith(playerPrefix)) {
-            return userName
-        }
-
-        val stripped = userName.removePrefix(playerPrefix)
-        return stripped.ifEmpty { userName }
+        return JavaNameUtils.sanitize(stripped, userUUID)
     }
 
     private fun resolveProfileUuid(cfg: FloodgateAuthConfig, userUUID: UUID): UUID? {

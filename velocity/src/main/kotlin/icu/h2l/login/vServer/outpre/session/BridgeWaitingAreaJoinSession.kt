@@ -24,9 +24,12 @@ package icu.h2l.login.vServer.outpre.session
 import com.velocitypowered.proxy.connection.backend.VelocityServerConnection
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.proxy.protocol.StateRegistry
+import icu.h2l.api.event.connection.ResolveLoginSuccessIdentityEvent
 import icu.h2l.api.log.HyperZoneLogApi
 import icu.h2l.api.log.error
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
+import icu.h2l.api.player.ClientLoginIdentity
+import icu.h2l.api.player.LoginSuccessIdentityHintRegistry
 import icu.h2l.api.player.getChannel
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.inject.network.NettyReflectionHelper
@@ -93,7 +96,62 @@ internal class BridgeWaitingAreaJoinSession(
             )
         }
         // 等待区模式需要客户端先进入 CONFIG/PLAY 才能桥接到认证服。
+        // 发送 success 前允许认证模块为已绑定档案的玩家预解析正式身份（如离线账号绑定到其他 UUID 档案），
+        // 避免客户端登录身份与 attach 后的活动 IGP 不一致。
+        resolveLoginSuccessIdentity(owner)
         handler.sendLoginSuccess()
+    }
+
+    /**
+     * 在等待区桥接流程写出登录成功包之前确定客户端协议身份。
+     *
+     * - 已经 attach 的玩家（例如某些重连/回落场景）直接使用活动 IGP；
+     * - 否则触发 [ResolveLoginSuccessIdentityEvent]，由认证模块在“已绑定档案”时提供正式身份；
+     * - 未解析时保持默认的 loginIdentity。
+     */
+    private fun resolveLoginSuccessIdentity(owner: OutPreVServerAuth) {
+        if (hyperPlayer.hasLoginSuccessBeenSent()) {
+            return
+        }
+        val active = hyperPlayer.activeInGameProfile
+        if (hyperPlayer.hasAttachedUser() && active != null) {
+            val identity = ClientLoginIdentity(active.name, active.uuid)
+            if (identity.uuid != hyperPlayer.loginIdentity.uuid || identity.name != hyperPlayer.loginIdentity.name) {
+                hyperPlayer.markLoginSuccessIdentity(identity)
+                owner.trace(
+                    "bridge.resolve-identity attached channel=${player.getChannel().id()} player=${player.username} name=${identity.name} uuid=${identity.uuid}"
+                )
+            }
+            return
+        }
+
+        val loginIdentity = hyperPlayer.loginIdentity
+        // 身份不一致重连后的短期提示优先：覆盖离线 /rename 等无法按原登录名查绑定的场景。
+        LoginSuccessIdentityHintRegistry.peek(loginIdentity.uuid)?.let { hinted ->
+            if (hinted.uuid != loginIdentity.uuid || hinted.name != loginIdentity.name) {
+                hyperPlayer.markLoginSuccessIdentity(hinted)
+                owner.trace(
+                    "bridge.resolve-identity hint channel=${player.getChannel().id()} player=${player.username} name=${hinted.name} uuid=${hinted.uuid}"
+                )
+                return
+            }
+        }
+        val event = ResolveLoginSuccessIdentityEvent(hyperPlayer, loginIdentity)
+        runCatching {
+            handler.server.eventManager.fire(event).join()
+        }.onFailure { throwable ->
+            owner.trace(
+                "bridge.resolve-identity failed channel=${player.getChannel().id()} player=${player.username} reason=${throwable.message}"
+            )
+        }
+        val resolved = event.resolvedIdentity ?: return
+        if (resolved.uuid == loginIdentity.uuid && resolved.name == loginIdentity.name) {
+            return
+        }
+        hyperPlayer.markLoginSuccessIdentity(resolved)
+        owner.trace(
+            "bridge.resolve-identity resolved channel=${player.getChannel().id()} player=${player.username} name=${resolved.name} uuid=${resolved.uuid}"
+        )
     }
 
     override fun onClientLoginCompleted(owner: OutPreVServerAuth) {
@@ -216,6 +274,11 @@ internal class BridgeWaitingAreaJoinSession(
     }
 
     private fun finishVerifiedFlow(owner: OutPreVServerAuth) {
+        // 若客户端登录身份（success 已发出）与 attach 后的活动 IGP 不一致，不能直接转发：
+        // 客户端实体 UUID 与服务端不一致会导致 tab 同名双条目、旁观无法穿墙；安排重连以应用正式身份。
+        if (owner.reconnectForIdentityMismatch(player, hyperPlayer)) {
+            return
+        }
         handler.finalizeVerifiedLogin(state.returnTargetServerName)
             .thenRunAsync({
                 // 等待区模式在桥接前已经触发过 PostLogin，这里可以立即完成 CTD finalizeLogin。

@@ -27,6 +27,7 @@ import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.util.IPropertiesHolder
 import icu.h2l.api.util.PropertiesHolder
 import icu.h2l.login.auth.floodgate.db.FloodgateAuthRepository
+import icu.h2l.login.auth.floodgate.service.FloodgateAutoBindGuard
 import java.util.*
 
 class FloodgateHyperZoneCredential(
@@ -85,6 +86,7 @@ class FloodgateHyperZoneCredential(
                 return false
             }
             repository.updateGameUuid(xuid, trustedUuid)
+            FloodgateAutoBindGuard.clear(xuid)
             return true
         }
 
@@ -96,6 +98,7 @@ class FloodgateHyperZoneCredential(
             return false
         }
         repository.updateGameUuid(xuid, trustedUuid)
+        FloodgateAutoBindGuard.clear(xuid)
         return true
     }
 
@@ -105,7 +108,12 @@ class FloodgateHyperZoneCredential(
      * 禁止在这里删除 HZL User、删除或切换 InGameProfile，或触发重新建档。
      */
     override fun unbind(userUUID: UUID): Boolean {
-        return repository.deleteByXuid(xuid, userUUID)
+        val removed = repository.deleteByXuid(xuid, userUUID)
+        if (removed) {
+            // 显式解绑后抑制下一次登录按 Floodgate UUID 自动绑回原档案。
+            FloodgateAutoBindGuard.suppress(xuid)
+        }
+        return removed
     }
 
     fun matches(uuid: UUID): Boolean {
