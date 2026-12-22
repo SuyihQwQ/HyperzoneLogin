@@ -23,6 +23,7 @@ package icu.h2l.login.profile.skin.service
 
 import com.google.gson.JsonParser
 import com.velocitypowered.api.event.Subscribe
+import com.velocitypowered.api.event.player.configuration.PlayerFinishConfigurationEvent
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.event.profile.UserAttachedEvent
@@ -48,7 +49,9 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Suppress("UNUSED_PARAMETER")
 internal fun shouldUseSourceCache(shouldForceRestoreSignedTextures: Boolean): Boolean {
@@ -275,7 +278,7 @@ class ProfileSkinService(
             if (cached != null) {
                 runtimeCache.markResolved(hyperZonePlayer, cached.textures)
                 rememberPendingSkin(hyperZonePlayer, cached.skinId, "netease raw source cache hit")
-                if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer) else pendingRawSkinBroadcasts.add(hyperZonePlayer)
+                scheduleRawSkinBroadcast(hyperZonePlayer)
                 return
             }
 
@@ -291,10 +294,44 @@ class ProfileSkinService(
                     "[ProfileSkinFlow] netease raw cache persistence failed; textures stay in memory only: player=${hyperZonePlayer.logLabel}"
                 }
             }
-            if (hyperZonePlayer.hasAttachedUser()) broadcastLateSkinUpdate(hyperZonePlayer) else pendingRawSkinBroadcasts.add(hyperZonePlayer)
+            scheduleRawSkinBroadcast(hyperZonePlayer)
         } catch (throwable: Throwable) {
             processedRawSkinKeys.remove(hyperZonePlayer, sourceHash)
             throw throwable
+        }
+    }
+
+    /**
+     * 原始网易皮肤在登录/CONFIGURATION 阶段到达时，目标玩家可能尚未进入 PLAY。
+     * 立即广播一次（对已在 PLAY 的接收者生效），并延迟到配置完成后再补广播一次，
+     * 避免 UpsertPlayerInfo 在 CONFIGURATION 阶段被客户端忽略。
+     */
+    private fun scheduleRawSkinBroadcast(hyperZonePlayer: HyperZonePlayer) {
+        if (hyperZonePlayer.hasAttachedUser()) {
+            broadcastLateSkinUpdate(hyperZonePlayer)
+        } else {
+            pendingRawSkinBroadcasts.add(hyperZonePlayer)
+        }
+        CompletableFuture.delayedExecutor(1200, TimeUnit.MILLISECONDS).execute {
+            runCatching {
+                if (!hyperZonePlayer.hasAttachedUser()) return@execute
+                val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return@execute
+                if (!proxyPlayer.isActive) return@execute
+                pendingRawSkinBroadcasts.remove(hyperZonePlayer)
+                broadcastLateSkinUpdate(hyperZonePlayer)
+            }.onFailure { throwable ->
+                warn {
+                    "[ProfileSkinFlow] delayed raw skin broadcast failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
+                }
+            }
+        }
+    }
+
+    @Subscribe
+    fun onPlayerFinishConfiguration(event: PlayerFinishConfigurationEvent) {
+        val hyperZonePlayer = runCatching { playerAccessor.getByPlayerOrNull(event.player()) }.getOrNull() ?: return
+        if (pendingRawSkinBroadcasts.remove(hyperZonePlayer)) {
+            broadcastLateSkinUpdate(hyperZonePlayer)
         }
     }
 

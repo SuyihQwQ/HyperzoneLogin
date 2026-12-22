@@ -66,6 +66,9 @@ class ProfileSkinUpdateBroadcaster(
 
         val gameMode = PlayerGameModeTracker.gameModeFor(profile.id) ?: 0
         val recipients = runCatching { proxy.allPlayers.toList() }.getOrDefault(emptyList())
+        ProfileSkinDebug.log {
+            "[ProfileSkinFlow] broadcast skin update: player=${hyperZonePlayer.logLabel}, uuid=${profile.id}, online=${recipients.size}, gameMode=$gameMode"
+        }
         recipients.forEach { recipient ->
             // 只向已 attach 且已连接目标服（PLAY 阶段）的玩家发送玩家列表更新，避免向等待区/配置阶段写 PLAY 包。
             val attached = runCatching {
