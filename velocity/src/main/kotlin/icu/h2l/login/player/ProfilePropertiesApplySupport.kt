@@ -25,7 +25,6 @@ import com.velocitypowered.api.util.GameProfile
 import icu.h2l.api.event.profile.ProfilePropertiesApplyEvent
 import icu.h2l.api.log.error
 import icu.h2l.api.player.HyperZonePlayer
-import icu.h2l.api.util.JavaNameUtils
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.util.debugGeneral
 import java.util.concurrent.CompletableFuture
@@ -65,7 +64,7 @@ object ProfilePropertiesApplySupport {
 
                 GameProfile(
                     resolvedBaseProfile.id,
-                    JavaNameUtils.sanitize(resolvedBaseProfile.name, resolvedBaseProfile.id),
+                    resolvedBaseProfile.name,
                     event.properties
                 )
             }

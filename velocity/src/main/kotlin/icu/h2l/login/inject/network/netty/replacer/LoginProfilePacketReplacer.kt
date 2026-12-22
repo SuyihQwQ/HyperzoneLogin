@@ -34,7 +34,6 @@ import icu.h2l.api.event.profile.LoginProfileReplaceEvent
 import icu.h2l.api.log.error
 import icu.h2l.api.log.info
 import icu.h2l.api.player.HyperZonePlayer
-import icu.h2l.api.util.JavaNameUtils
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.util.debugNetworkRewrite
@@ -182,18 +181,6 @@ class LoginProfilePacketReplacer(
         val initialProfile = resolveInitialForwardingProfile()
         val event = LoginProfileReplaceEvent(hyperPlayer, targetServerName, initialProfile)
         HyperZoneLoginMain.getInstance().proxy.eventManager.fire(event).join()
-
-        // Paper 1.20.5+ 会严格校验后端登录档案名（仅允许 [A-Za-z0-9_]{1,16}）。
-        // 中文/特殊字符玩家名（例如网易基岩版）在转发前统一改写为稳定 ASCII 名，
-        // 避免后端 createAuthLibProfile 抛 IllegalArgumentException 踢出玩家。
-        val sanitizedName = JavaNameUtils.sanitize(event.profile.name, event.profile.id)
-        if (sanitizedName != event.profile.name) {
-            info {
-                "[LoginProfileReplace] 档案名含 Java 非法字符，后端登录名改写: ${event.profile.name} -> $sanitizedName"
-            }
-            event.profile = GameProfile(event.profile.id, sanitizedName, event.profile.properties)
-            event.modified = true
-        }
 
         if (!event.modified) {
             retire()
