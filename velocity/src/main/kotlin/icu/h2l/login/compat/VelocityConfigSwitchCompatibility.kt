@@ -21,28 +21,22 @@
 
 package icu.h2l.login.compat
 
-import com.velocitypowered.proxy.VelocityServer
-import com.velocitypowered.proxy.connection.client.ConnectedPlayer
-import java.util.concurrent.CompletableFuture
+import com.velocitypowered.proxy.connection.MinecraftConnection
 
 /**
- * Velocity-CTD 版本的兼容 Provider。
+ * 官方 Velocity 与 Velocity-CTD 在 PLAY -> CONFIG 重配置切换上的兼容差异入口。
  *
  * @HZL-COMPAT[26.4]
- * 升级 CTD 时核对 `VelocityServer.registerConnection` 与 `playerRegistry.finalizeLogin`
- * 是否仍存在且语义未变；与 official Provider 的行为差异要保持最小。
+ * 升级任意一方时核对该能力仍存在：
+ * - 官方 Velocity：`MinecraftConnection#addPlayPacketQueueOutboundHandler`
+ * - Velocity-CTD：`MinecraftConnection#addReconfigurationPlayPacketQueueHandler`
+ *   （除出站缓存外，还会丢弃切换窗口内的旧状态入站包）
  */
-internal object VelocityLoginCompatibilityProvider {
-    val current: VelocityLoginCompatibility = VelocityCtdLoginCompatibility
+internal interface VelocityConfigSwitchCompatibility {
+    /**
+     * 在已经写出 StartUpdatePacket 并切换出站编码器后，安装配置切换窗口所需的包队列处理器。
+     *
+     * 必须在客户端连接的事件循环上调用。
+     */
+    fun installConfigurationSwitchQueueHandlers(connection: MinecraftConnection)
 }
-
-private object VelocityCtdLoginCompatibility : VelocityLoginCompatibility {
-    override fun registerConnection(server: VelocityServer, player: ConnectedPlayer): CompletableFuture<Boolean> {
-        return server.registerConnection(player)
-    }
-
-    override fun completeRegisteredLogin(server: VelocityServer, player: ConnectedPlayer) {
-        server.playerRegistry.finalizeLogin(player)
-    }
-}
-

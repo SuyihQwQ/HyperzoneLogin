@@ -80,6 +80,29 @@ class MessageServiceTest {
 
 
     @Test
+    fun `regenerateBundledLocales fills missing keys while preserving custom values`() {
+        val service = newService()
+        service.load(MessagesConfig())
+        Files.writeString(
+            tempDir.resolve("messages/zh_cn.toml"),
+            "[hzl]\nreloaded = \"<green>自定义重载完成</green>\"\n",
+            StandardCharsets.UTF_8,
+        )
+
+        val updated = service.regenerateBundledLocales()
+
+        assertEquals(1, updated)
+        assertEquals(
+            "<green>自定义重载完成</green>",
+            service.resolveTemplate("zh_cn", MessageKeys.HzlCommand.RELOADED),
+        )
+        assertEquals(
+            "<green>已重新生成 <count> 个配置文件（保留旧值、删除多余项、补齐缺失默认值）。</green>",
+            service.resolveTemplate("zh_cn", MessageKeys.HzlCommand.CONFIG_REGENERATED),
+        )
+    }
+
+    @Test
     fun `migrates legacy message conf files`() {
         val service = newService()
         Files.createDirectories(tempDir.resolve("messages"))

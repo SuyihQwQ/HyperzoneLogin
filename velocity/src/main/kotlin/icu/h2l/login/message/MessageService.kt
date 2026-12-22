@@ -66,6 +66,60 @@ class MessageService(
         load(config)
     }
 
+    /**
+     * 将 jar 内置语言文件中的缺失 key 补齐到磁盘语言文件（保留已有自定义值），并重新加载内存节点。
+     * 返回实际创建或更新的语言文件数量。
+     */
+    fun regenerateBundledLocales(): Int {
+        ensureMessageDirectory()
+        var updatedCount = 0
+        for (localeKey in BUNDLED_LOCALES) {
+            val target = dataDirectory.resolve(MESSAGES_DIRECTORY).resolve("$localeKey.toml")
+            val resourcePath = "$MESSAGES_DIRECTORY/$localeKey.toml"
+            val stream = javaClass.classLoader.getResourceAsStream(resourcePath)
+            if (stream == null) {
+                logger.warn("Bundled locale resource '{}' was not found", resourcePath)
+                continue
+            }
+            if (Files.notExists(target)) {
+                stream.use { input -> Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING) }
+                updatedCount += 1
+                continue
+            }
+            val temp = Files.createTempFile(dataDirectory.resolve(MESSAGES_DIRECTORY), "bundled-$localeKey-", ".toml")
+            try {
+                stream.use { input -> Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING) }
+                val bundledNode = ConfigLoader.readNode(temp, copyDefaults = false)
+                val targetNode = ConfigLoader.readNode(target, copyDefaults = false)
+                if (mergeMissingKeys(targetNode, bundledNode)) {
+                    ConfigLoader.writeNode(target, targetNode, header = emptyList())
+                    updatedCount += 1
+                }
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        }
+        load(config)
+        return updatedCount
+    }
+
+    private fun mergeMissingKeys(target: ConfigurationNode, source: ConfigurationNode): Boolean {
+        if (!source.isMap) {
+            if (target.virtual()) {
+                target.set(source.raw())
+                return true
+            }
+            return false
+        }
+        var changed = false
+        for ((key, child) in source.childrenMap()) {
+            if (mergeMissingKeys(target.node(key), child)) {
+                changed = true
+            }
+        }
+        return changed
+    }
+
     fun send(source: CommandSource, key: String, vararg placeholders: HyperZoneMessagePlaceholder) {
         source.sendMessage(render(source, key, *placeholders))
     }
