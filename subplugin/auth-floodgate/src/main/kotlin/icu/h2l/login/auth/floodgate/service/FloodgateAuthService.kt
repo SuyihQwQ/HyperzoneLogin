@@ -27,7 +27,6 @@ import icu.h2l.api.db.InGameProfileCandidate
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
-import icu.h2l.api.util.JavaNameUtils
 import icu.h2l.login.auth.floodgate.FloodgateMessages
 import icu.h2l.login.auth.floodgate.config.FloodgateAuthConfig
 import icu.h2l.login.auth.floodgate.credential.FloodgateHyperZoneCredential
@@ -85,7 +84,7 @@ class FloodgateAuthService(
             return VerifyResult.NotFloodgate
         }
 
-        val normalizedUserName = normalizeUserName(userName, userUUID)
+        val normalizedUserName = normalizeUserName(userName)
         trace(
             "acceptInitialProfile floodgate detected channel=$channel rawName=$userName normalizedName=$normalizedUserName userUUID=$userUUID xuid=$xuid"
         )
@@ -381,18 +380,18 @@ class FloodgateAuthService(
         sessionHolder.remove(channel)
     }
 
-    private fun normalizeUserName(userName: String, userUUID: UUID): String {
-        val stripped = if (!currentConfig().stripUsernamePrefix) {
-            userName
-        } else {
-            val playerPrefix = floodgateApiHolder.getPlayerPrefix()
-            if (playerPrefix.isBlank() || !userName.startsWith(playerPrefix)) {
-                userName
-            } else {
-                userName.removePrefix(playerPrefix).ifEmpty { userName }
-            }
+    private fun normalizeUserName(userName: String): String {
+        if (!currentConfig().stripUsernamePrefix) {
+            return userName
         }
-        return JavaNameUtils.sanitize(stripped, userUUID)
+
+        val playerPrefix = floodgateApiHolder.getPlayerPrefix()
+        if (playerPrefix.isBlank() || !userName.startsWith(playerPrefix)) {
+            return userName
+        }
+
+        val stripped = userName.removePrefix(playerPrefix)
+        return stripped.ifEmpty { userName }
     }
 
     private fun resolveProfileUuid(cfg: FloodgateAuthConfig, userUUID: UUID): UUID? {
