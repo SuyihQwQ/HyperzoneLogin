@@ -1,0 +1,74 @@
+name: Formal Release
+
+on:
+  push:
+    tags:
+      - '26.*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build plugin jars (STABLE)
+        run: ./gradlew clean build buildAllDistributions -PreleaseChannel=STABLE
+
+      - name: Build VelocityCTD plugin jars (optional)
+        id: ctd
+        continue-on-error: true
+        run: ./gradlew buildCtdDistributions -PreleaseChannel=STABLE
+
+      - name: Collect release artifacts
+        env:
+          CTD_OUTCOME: ${{ steps.ctd.outcome }}
+        run: |
+          mkdir -p release-artifacts
+          cp -f build/HZL/*.jar release-artifacts/
+          cp -f build/HZL-split/*.jar release-artifacts/
+          if [ "$CTD_OUTCOME" = "success" ] && compgen -G "build/HZL-ctd/*.jar" > /dev/null; then
+            cp -f build/HZL-ctd/*.jar release-artifacts/
+          else
+            echo "No VelocityCTD artifacts available; skipping CTD jars."
+          fi
+          ls -l release-artifacts
+
+      - name: Publish formal release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ github.ref_name }}
+          name: HyperZoneLogin ${{ github.ref_name }}
+          prerelease: false
+          allowUpdates: true
+          artifactErrorsFailBuild: true
+          removeArtifacts: true
+          generateReleaseNotes: true
+          artifacts: release-artifacts/*
+          body: |
+            Formal release of HyperZoneLogin ${{ github.ref_name }}.
+
+            - All-in-one plugin (plugin + embedded modules + CLI)
+            - Split plugin and optional module jars
+            - VelocityCTD-flavored all-in-one plugin (when the optional CTD build succeeds)
+            - Requires Velocity 4.4.1+ (or compatible Velocity-CTD 4.4.1-SNAPSHOT)
+
+            Recommended to use with [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) for Minecraft China (NetEase) Bedrock clients.
