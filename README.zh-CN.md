@@ -5,9 +5,6 @@
 
 **语言 / Languages：** [English](README.md) | [简体中文](README.zh-CN.md)
 
-> **推荐与 [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) 配合使用。**
-> 本 HyperZoneLogin 分支面向网易（我的世界中国版）基岩版客户端，与上面的 GeyserNetease 分支配套：提供网易 3.10 / 基岩版 1.21.130（协议 898）支持，以及 `auth-floodgate` 和 `profile-skin` 使用的 `hzl:client-type` 标记与 `hzl:skin` 网易皮肤桥接。
-
 [![GitHub Release](https://img.shields.io/github/v/release/HyperZoneLogin/HyperzoneLogin?label=Release)](https://github.com/HyperZoneLogin/HyperzoneLogin/releases)
 [![License](https://img.shields.io/github/license/HyperZoneLogin/HyperzoneLogin?label=License)](./LICENSE)
 [![Discord](https://img.shields.io/discord/1492467475810484244.svg?logo=discord&label=Discord)](https://discord.gg/dCAeNyR9TA)
