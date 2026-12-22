@@ -5,6 +5,9 @@
 
 **语言 / Languages：** [English](README.md) | [简体中文](README.zh-CN.md)
 
+> **推荐与 [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) 配合使用。**
+> 本 HyperZoneLogin 分支面向网易（我的世界中国版）基岩版客户端，与上面的 GeyserNetease 分支配套：提供网易 3.10 / 基岩版 1.21.130（协议 898）支持，以及 `auth-floodgate` 和 `profile-skin` 使用的 `hzl:client-type` 标记与 `hzl:skin` 网易皮肤桥接。
+
 [![GitHub Release](https://img.shields.io/github/v/release/HyperZoneLogin/HyperzoneLogin?label=Release)](https://github.com/HyperZoneLogin/HyperzoneLogin/releases)
 [![License](https://img.shields.io/github/license/HyperZoneLogin/HyperzoneLogin?label=License)](./LICENSE)
 [![Discord](https://img.shields.io/discord/1492467475810484244.svg?logo=discord&label=Discord)](https://discord.gg/dCAeNyR9TA)
@@ -29,7 +32,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 |---|---|---|
 | 本地 / 离线账号 | `auth-offline` | 支持注册、登录、改密、注销、邮箱找回、短期 session 自动登录，以及可选 TOTP 二步验证 |
 | Yggdrasil 在线认证 | `auth-yggd` | 支持 Mojang 风格或兼容 Yggdrasil 的认证服务，并可配置多个 Entry |
-| Floodgate / Bedrock 认证 | `auth-floodgate` | 识别通过 Floodgate 接入的 Bedrock 玩家，作为可信认证渠道接入统一流程，并把基岩版皮肤接入皮肤管线；配合 GeyserNetease 区分网易基岩版 |
+| Floodgate / Bedrock 认证 | `auth-floodgate` | 识别通过 Floodgate 接入的 Bedrock 玩家，作为可信认证渠道接入统一流程，并把基岩版皮肤接入皮肤管线；配合 [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) 区分网易基岩版 |
 
 ## 其它可选模块
 
