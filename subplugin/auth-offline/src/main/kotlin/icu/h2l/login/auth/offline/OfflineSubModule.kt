@@ -27,6 +27,7 @@ import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
@@ -60,6 +61,10 @@ class OfflineSubModule : HyperSubModule {
         HyperZoneModuleMessageResources.copyBundledLocales(dataDirectory, "auth-offline", javaClass.classLoader)
         // Load offline matching configuration for this module
         AuthOfflineConfigLoader.load(dataDirectory)
+        BackendAttemptListOverrideRegistry.registerProvider("offline") {
+            val cfg = AuthOfflineConfigLoader.getConfig().backendAttemptList
+            BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
+        }
         offlineAuthTableManager = OfflineAuthTableManager(
             databaseManager = databaseManager,
             tablePrefix = databaseManager.tablePrefix,

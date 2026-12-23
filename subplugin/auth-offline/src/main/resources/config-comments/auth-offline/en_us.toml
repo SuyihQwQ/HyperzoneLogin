@@ -55,3 +55,6 @@
 "config.offline.match.pcl2.enable" = "Enable PCL2 UUID matching"
 "config.offline.match.pcl2.hash" = "Match PCL2 UUID via hash calculation"
 "config.offline.match.pcl2.slim" = "Match PCL2 slim-model UUID"
+"config.offline.backend-attempt-list" = "Backend attempt list override for the offline login method"
+"config.offline.backend-attempt-list.enabled" = "Enable the backend attempt list override for the offline login method (false = use Velocity's native attempt list)"
+"config.offline.backend-attempt-list.servers" = "Attempt list for the offline login method (ordered Velocity server names)"

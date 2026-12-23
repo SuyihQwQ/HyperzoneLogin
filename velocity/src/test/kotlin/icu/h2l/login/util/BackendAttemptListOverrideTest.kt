@@ -21,57 +21,75 @@
 
 package icu.h2l.login.util
 
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZoneLoginMethodKind
-import icu.h2l.login.config.VServerConfig
+import icu.h2l.api.player.HyperZonePlayer
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class BackendAttemptListOverrideTest {
-    private fun config(enabled: Boolean = true) = VServerConfig.BackendAttemptListOverrideConfig(
-        enabled = enabled,
-        yggdrasilOfficial = listOf("official-a", " official-b ", "official-a"),
-        yggdrasilSkinSite = listOf("skin-site"),
-        floodgateInternational = listOf("floodgate-int"),
-        floodgateNetease = listOf("floodgate-net"),
-        offline = listOf("offline"),
-    )
+    @AfterEach
+    fun tearDown() {
+        BackendAttemptListOverrideRegistry.clearAll()
+    }
+
+    private fun player(authChannelId: String?, method: HyperZoneLoginMethod?): HyperZonePlayer {
+        val player = mockk<HyperZonePlayer>(relaxed = true)
+        every { player.authChannelId } returns authChannelId
+        every { player.loginMethod } returns method
+        return player
+    }
 
     @Test
-    fun `disabled config always falls back to native velocity list`() {
-        for (kind in HyperZoneLoginMethodKind.entries) {
-            assertNull(BackendAttemptListOverride.listFor(kind, config(enabled = false)))
+    fun `provider rule for a login method overrides list and treats empty values as disabled`() {
+        BackendAttemptListOverrideRegistry.registerProvider("yggdrasil:mojang") {
+            BackendAttemptListOverrideRegistry.Rule(true, listOf(" lobby ", "survival", "lobby", ""))
         }
-    }
+        val player = player("yggdrasil:mojang", null)
 
-    @Test
-    fun `enabled config maps each login method and cleans the list`() {
+        assertEquals(listOf("lobby", "survival"), BackendAttemptListOverride.resolve(player))
+        assertFalse(BackendAttemptListOverride.isExplicitlyDisabled(player))
         assertEquals(
-            listOf("official-a", "official-b"),
-            BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL, config()),
-        )
-        assertEquals(
-            listOf("skin-site"),
-            BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE, config()),
-        )
-        assertEquals(
-            listOf("floodgate-int"),
-            BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL, config()),
-        )
-        assertEquals(
-            listOf("floodgate-net"),
-            BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.FLOODGATE_NETEASE, config()),
-        )
-        assertEquals(
-            listOf("offline"),
-            BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.OFFLINE, config()),
+            listOf("lobby", "survival"),
+            BackendAttemptListOverrideRegistry.resolveServers(player),
         )
     }
 
     @Test
-    fun `empty list or null login method returns null so original velocity selection is used`() {
-        val empty = VServerConfig.BackendAttemptListOverrideConfig(enabled = true)
-        assertNull(BackendAttemptListOverride.listFor(HyperZoneLoginMethodKind.OFFLINE, empty))
-        assertNull(BackendAttemptListOverride.listFor(null, config()))
+    fun `disabled rule uses Velocity native list and does not fall back to GN backend route`() {
+        BackendAttemptListOverrideRegistry.registerProvider("floodgate-netease") {
+            BackendAttemptListOverrideRegistry.Rule(false, listOf("lobby"))
+        }
+        val player = player("floodgate", HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE))
+
+        assertNull(BackendAttemptListOverride.resolve(player))
+        assertTrue(BackendAttemptListOverride.isExplicitlyDisabled(player))
+    }
+
+    @Test
+    fun `unconfigured login method has no override`() {
+        val player = player("offline", HyperZoneLoginMethod(HyperZoneLoginMethodKind.OFFLINE))
+
+        assertNull(BackendAttemptListOverride.resolve(player))
+        assertFalse(BackendAttemptListOverride.isExplicitlyDisabled(player))
+    }
+
+    @Test
+    fun `floodgate international and netease use separate keys`() {
+        BackendAttemptListOverrideRegistry.registerProvider("floodgate-international") {
+            BackendAttemptListOverrideRegistry.Rule(true, listOf("lobby"))
+        }
+        val international = player("floodgate", HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL))
+        val netease = player("floodgate", HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE))
+
+        assertEquals(listOf("lobby"), BackendAttemptListOverride.resolve(international))
+        assertNull(BackendAttemptListOverride.resolve(netease))
     }
 }

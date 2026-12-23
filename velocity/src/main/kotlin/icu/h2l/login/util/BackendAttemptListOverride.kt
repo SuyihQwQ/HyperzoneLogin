@@ -21,56 +21,29 @@
 
 package icu.h2l.login.util
 
-import icu.h2l.api.player.HyperZoneLoginMethodKind
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.player.HyperZonePlayer
-import icu.h2l.login.HyperZoneLoginMain
-import icu.h2l.login.config.VServerConfig
 
 /**
  * 按登录方式解析「后端尝试列表覆盖」配置。
  *
- * - `enabled = false`：返回 null，调用方继续使用 Velocity 原生尝试列表
- *   （`attempt-connection-order` / forced-hosts）。
- * - `enabled = true`：按 [HyperZoneLoginMethodKind] 取对应列表；空列表/未知方式时仍回退原逻辑。
- *
- * 该配置只影响初始目标服（后端）的选择顺序，不改变认证服自身的地址。
+ * 具体配置分散在各个登录方式自己的配置里（auth-yggd 各 entry / auth-floodgate /
+ * auth-offline / floodgate-gn），由对应模块通过 [BackendAttemptListOverrideRegistry]
+ * 注册其当前配置的 provider。
  */
 internal object BackendAttemptListOverride {
-    fun resolve(hyperPlayer: HyperZonePlayer?): List<String>? {
-        val config = runCatching {
-            HyperZoneLoginMain.getCoreConfig().vServer.backendAttemptListOverride
-        }.getOrNull() ?: return null
-        return listFor(hyperPlayer?.loginMethod?.kind, config)
-    }
+    fun resolve(hyperPlayer: HyperZonePlayer?): List<String>? =
+        BackendAttemptListOverrideRegistry.resolveServers(hyperPlayer)
 
     /**
-     * 当前会话实际使用的尝试列表：配置覆盖优先，其次 GeyserNetease 房间下发的
+     * 当前会话实际使用的尝试列表：按登录方式配置覆盖优先，其次 GeyserNetease 房间下发的
      * [HyperZonePlayer.backendAttempts]（`hzl:backend-route`），默认空列表（走 Velocity 原逻辑）。
      */
     fun resolveAttempts(hyperPlayer: HyperZonePlayer?): List<String> {
         return resolve(hyperPlayer) ?: hyperPlayer?.backendAttempts.orEmpty()
     }
 
-    internal fun listFor(
-        kind: HyperZoneLoginMethodKind?,
-        config: VServerConfig.BackendAttemptListOverrideConfig,
-    ): List<String>? {
-        if (!config.enabled) {
-            return null
-        }
-        val raw = when (kind) {
-            HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL -> config.yggdrasilOfficial
-            HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE -> config.yggdrasilSkinSite
-            HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL -> config.floodgateInternational
-            HyperZoneLoginMethodKind.FLOODGATE_NETEASE -> config.floodgateNetease
-            HyperZoneLoginMethodKind.OFFLINE -> config.offline
-            null -> return null
-        }
-        val cleaned = raw.asSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .toList()
-        return cleaned.ifEmpty { null }
-    }
+    /** 当前登录方式是否显式关闭了覆盖（此时不使用任何 hzl:backend-route 回退）。 */
+    fun isExplicitlyDisabled(hyperPlayer: HyperZonePlayer?): Boolean =
+        BackendAttemptListOverrideRegistry.isExplicitlyDisabled(hyperPlayer)
 }

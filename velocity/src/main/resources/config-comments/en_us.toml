@@ -69,13 +69,6 @@ Supported values: SQLITE, MYSQL, MARIADB"""
 "config.vserver.outpre.struck-online-mode" = """
 Enable struck mode for online-mode players (Mojang-authenticated by Velocity):
 blocks at the login phase until auth completes, then sends the login success and takes the player straight to the game, bypassing the waiting area."""
-"config.vserver.backend-attempt-list-override" = "Per-login-method backend attempt list override: when enabled, use the list for the current login method as the initial server attempt order; when disabled, use Velocity's native try/attempt-connection-order list"
-"config.vserver.backend-attempt-list-override.enabled" = "Enable the per-login-method backend attempt list override (false = use Velocity's native attempt list)"
-"config.vserver.backend-attempt-list-override.yggdrasil-official" = "Attempt list for the Yggdrasil official login method (ordered Velocity server names)"
-"config.vserver.backend-attempt-list-override.yggdrasil-skin-site" = "Attempt list for the Yggdrasil skin-site login method (ordered Velocity server names)"
-"config.vserver.backend-attempt-list-override.floodgate-international" = "Attempt list for the Floodgate (international Bedrock) login method (ordered Velocity server names)"
-"config.vserver.backend-attempt-list-override.floodgate-netease" = "Attempt list for the Floodgate NetEase Bedrock login method (ordered Velocity server names)"
-"config.vserver.backend-attempt-list-override.offline" = "Attempt list for the offline login method (ordered Velocity server names)"
 # BindingCodeConfig
 "config.binding-code.expire-minutes" = "Binding code lifetime in minutes; <= 0 means never expire"
 # MessagesConfig

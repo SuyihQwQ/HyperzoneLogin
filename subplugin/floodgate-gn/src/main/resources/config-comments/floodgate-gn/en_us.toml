@@ -1,0 +1,4 @@
+# FloodgateGnConfig
+"config.floodgate-gn.backend-attempt-list" = "Backend attempt list override for the Floodgate NetEase Bedrock login method"
+"config.floodgate-gn.backend-attempt-list.enabled" = "Enable the backend attempt list override for the Floodgate NetEase Bedrock login method (false = use Velocity's native attempt list)"
+"config.floodgate-gn.backend-attempt-list.servers" = "Attempt list for the Floodgate NetEase Bedrock login method (ordered Velocity server names)"

@@ -55,3 +55,6 @@
 "config.offline.match.pcl2.enable" = "PCL2的UUID匹配"
 "config.offline.match.pcl2.hash" = "PCL2的UUID进行哈希计算匹配"
 "config.offline.match.pcl2.slim" = "PCL2的苗条模型UUID匹配"
+"config.offline.backend-attempt-list" = "离线登录方式的后端尝试列表覆盖"
+"config.offline.backend-attempt-list.enabled" = "是否启用离线登录方式的后端尝试列表覆盖（false = 使用 Velocity 原生尝试列表）"
+"config.offline.backend-attempt-list.servers" = "离线登录方式的尝试列表（按顺序的 Velocity server 名）"

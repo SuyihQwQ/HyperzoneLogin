@@ -33,6 +33,21 @@ data class AuthOfflineConfig(
 
     // 玩家正离线形态匹配设置 (原来的match块)
     @Comment("config.offline.match")
-    val match: OfflineMatchConfig = OfflineMatchConfig()
+    val match: OfflineMatchConfig = OfflineMatchConfig(),
+
+    // 离线登录方式的后端尝试列表覆盖
+    @Comment("config.offline.backend-attempt-list")
+    val backendAttemptList: BackendAttemptListConfig = BackendAttemptListConfig()
 )
+
+@ConfigSerializable
+class BackendAttemptListConfig {
+    // 是否启用本登录方式的后端尝试列表覆盖；false 使用 Velocity 原生尝试列表
+    @Comment("config.offline.backend-attempt-list.enabled")
+    var enabled: Boolean = false
+
+    // 按顺序的 Velocity server 名
+    @Comment("config.offline.backend-attempt-list.servers")
+    var servers: MutableList<String> = mutableListOf()
+}
 

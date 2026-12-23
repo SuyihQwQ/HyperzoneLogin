@@ -406,10 +406,12 @@ open class OutPreAuthSessionHandlerLogic(
                 connectToBackendAttempts(player, overrideAttempts, null)
                 return@thenRunAsync
             }
-            val backendAttempts = hyperPlayer?.backendAttempts.orEmpty()
-            if (backendAttempts.isNotEmpty()) {
-                connectToBackendAttempts(player, backendAttempts, toTry)
-                return@thenRunAsync
+            if (!BackendAttemptListOverride.isExplicitlyDisabled(hyperPlayer)) {
+                val backendAttempts = hyperPlayer?.backendAttempts.orEmpty()
+                if (backendAttempts.isNotEmpty()) {
+                    connectToBackendAttempts(player, backendAttempts, toTry)
+                    return@thenRunAsync
+                }
             }
             if (toTry == null) {
                 player.disconnect0(

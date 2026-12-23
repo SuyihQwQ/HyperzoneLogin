@@ -1,0 +1,4 @@
+# FloodgateGnConfig
+"config.floodgate-gn.backend-attempt-list" = "网易基岩版登录方式的后端尝试列表覆盖"
+"config.floodgate-gn.backend-attempt-list.enabled" = "是否启用网易基岩版登录方式的后端尝试列表覆盖（false = 使用 Velocity 原生尝试列表）"
+"config.floodgate-gn.backend-attempt-list.servers" = "网易基岩版登录方式的尝试列表（按顺序的 Velocity server 名）"

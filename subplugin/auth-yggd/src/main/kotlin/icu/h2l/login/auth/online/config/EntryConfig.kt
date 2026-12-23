@@ -35,6 +35,21 @@ class EntryConfig {
     @Comment("config.entry.name")
     var name: String = "Unnamed"
 
+    // 本入口登录方式的后端尝试列表覆盖
+    @Comment("config.entry.backend-attempt-list")
+    var backendAttemptList: BackendAttemptListConfig = BackendAttemptListConfig()
+
+    @ConfigSerializable
+    class BackendAttemptListConfig {
+        // 是否启用本入口的后端尝试列表覆盖；false 使用 Velocity 原生尝试列表
+        @Comment("config.entry.backend-attempt-list.enabled")
+        var enabled: Boolean = false
+
+        // 按顺序的 Velocity server 名
+        @Comment("config.entry.backend-attempt-list.servers")
+        var servers: MutableList<String> = mutableListOf()
+    }
+
     // 验证服务配置
     @Comment("config.entry.yggdrasil")
     var yggdrasil: YggdrasilAuthConfig = YggdrasilAuthConfig()

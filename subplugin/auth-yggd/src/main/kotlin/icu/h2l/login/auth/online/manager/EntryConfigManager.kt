@@ -302,6 +302,13 @@ class EntryConfigManager(
         return EntryConfig().apply {
             id = base.id
             name = (access.get("config.entry.name") as? String) ?: base.name
+            backendAttemptList = EntryConfig.BackendAttemptListConfig().apply {
+                enabled = (access.get("config.entry.backend-attempt-list.enabled") as? Boolean)
+                    ?: base.backendAttemptList.enabled
+                servers = ((access.get("config.entry.backend-attempt-list.servers") as? Iterable<*>)
+                    ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                    ?.toMutableList()) ?: base.backendAttemptList.servers
+            }
             yggdrasil = EntryConfig.YggdrasilAuthConfig().apply {
                 url = (access.get("config.entry.yggdrasil.url") as? String) ?: base.yggdrasil.url
                 passYggdrasilUuidToProfileResolve =

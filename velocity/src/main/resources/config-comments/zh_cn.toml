@@ -69,13 +69,6 @@
 "config.vserver.outpre.struck-online-mode" = """
 对在线模式玩家（Velocity 已完成 Mojang 验证）启用直通（struck）模式：
 玩家连入时停留在登录阶段等待认证完成，通过后才发送登录成功并直接进入游戏，跳过等待区。"""
-"config.vserver.backend-attempt-list-override" = "按登录方式覆盖后端尝试列表：启用后按登录方式使用对应列表作为初始服务器尝试顺序；关闭时使用 Velocity 原生的 try/attempt-connection-order 尝试列表"
-"config.vserver.backend-attempt-list-override.enabled" = "是否启用后端尝试列表覆盖（false = 使用 Velocity 原生的尝试列表）"
-"config.vserver.backend-attempt-list-override.yggdrasil-official" = "「正版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
-"config.vserver.backend-attempt-list-override.yggdrasil-skin-site" = "「皮肤站」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
-"config.vserver.backend-attempt-list-override.floodgate-international" = "「国际基岩版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
-"config.vserver.backend-attempt-list-override.floodgate-netease" = "「网易基岩版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
-"config.vserver.backend-attempt-list-override.offline" = "「离线登录」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
 # BindingCodeConfig
 "config.binding-code.expire-minutes" = "绑定码有效期（分钟）；<= 0 表示永不过期"
 # MessagesConfig

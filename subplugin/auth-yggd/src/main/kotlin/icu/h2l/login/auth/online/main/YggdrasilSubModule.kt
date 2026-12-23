@@ -26,6 +26,7 @@ import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
@@ -67,6 +68,11 @@ class YggdrasilSubModule : HyperSubModule {
 
         entryConfigManager.getAllConfigs().forEach { (_, entry) ->
             api.credentialChannelRegistry.registerChannel(ChannelIdUtil.getChannelId(entry.id))
+            val key = ChannelIdUtil.getChannelId(entry.id).lowercase()
+            BackendAttemptListOverrideRegistry.registerProvider(key) {
+                val cfg = entryConfigManager.getConfigById(entry.id)?.backendAttemptList
+                if (cfg == null) null else BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
+            }
         }
 
         val userService = HyperZoneUserServiceProvider.get()

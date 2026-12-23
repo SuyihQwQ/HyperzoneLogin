@@ -26,6 +26,7 @@ import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
@@ -52,6 +53,10 @@ class FloodgateSubModule : HyperSubModule {
         HyperZoneModuleMessageResources.copyBundledLocales(api.dataDirectory, "auth-floodgate", javaClass.classLoader)
         val config = FloodgateAuthConfigLoader.load(api.dataDirectory)
         FloodgateDebug.configure(config.debug)
+        BackendAttemptListOverrideRegistry.registerProvider("floodgate-international") {
+            val cfg = FloodgateAuthConfigLoader.getConfig().backendAttemptList
+            BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
+        }
         val userTable = UserTable(api.databaseManager.tablePrefix)
         val tableManager = FloodgateAuthTableManager(
             databaseManager = api.databaseManager,

@@ -23,7 +23,10 @@ package icu.h2l.login.floodgate.gn
 
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.log.info
+import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.login.floodgate.gn.config.FloodgateGnConfigLoader
 
 /**
  * Floodgate GeyserNetease（GN）协作模块。
@@ -36,6 +39,12 @@ import icu.h2l.api.module.HyperSubModule
  */
 class FloodgateGnSubModule : HyperSubModule {
     override fun register(api: HyperZoneApi) {
+        HyperZoneModuleMessageResources.copyBundledLocales(api.dataDirectory, "floodgate-gn", javaClass.classLoader)
+        FloodgateGnConfigLoader.load(api.dataDirectory)
+        BackendAttemptListOverrideRegistry.registerProvider("floodgate-netease") {
+            val cfg = FloodgateGnConfigLoader.getConfig().backendAttemptList
+            BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
+        }
         api.net.clientChannelHandlers.register(FloodgateGnClientHandler.HANDLER_NAME) { _ ->
             FloodgateGnClientHandler { channel -> api.hyperZonePlayers.getByChannelOrNull(channel) }
         }

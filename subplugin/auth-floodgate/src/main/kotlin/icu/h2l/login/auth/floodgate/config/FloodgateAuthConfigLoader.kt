@@ -71,6 +71,12 @@ object FloodgateAuthConfigLoader {
             (access.get("config.floodgate.pass-uuid") as? Boolean)?.let { passFloodgateUuidToProfileResolve = it }
             (access.get("config.floodgate.auto-bind-linked-uuid") as? Boolean)?.let { autoBindLinkedUuid = it }
             (access.get("config.floodgate.debug") as? Boolean)?.let { debug = it }
+            backendAttemptList = FloodgateAuthConfig.BackendAttemptListConfig().apply {
+                enabled = (access.get("config.floodgate.backend-attempt-list.enabled") as? Boolean) ?: false
+                servers = ((access.get("config.floodgate.backend-attempt-list.servers") as? Iterable<*>)
+                    ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                    ?.toMutableList()) ?: mutableListOf()
+            }
         }
         FloodgateDebug.configure(latest.debug)
         return latest

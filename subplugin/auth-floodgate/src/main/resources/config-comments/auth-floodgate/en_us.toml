@@ -3,3 +3,6 @@
 "config.floodgate.pass-uuid" = "Pass through Floodgate UUID"
 "config.floodgate.auto-bind-linked-uuid" = "Automatically bind Floodgate accounts to an existing profile when the UUID matches any channel's in-game UUID"
 "config.floodgate.debug" = "Debug logging for the auth-floodgate module"
+"config.floodgate.backend-attempt-list" = "Backend attempt list override for the Floodgate international Bedrock login method"
+"config.floodgate.backend-attempt-list.enabled" = "Enable the backend attempt list override for the Floodgate international login method (false = use Velocity's native attempt list)"
+"config.floodgate.backend-attempt-list.servers" = "Attempt list for the Floodgate international login method (ordered Velocity server names)"

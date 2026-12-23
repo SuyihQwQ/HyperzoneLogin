@@ -41,4 +41,19 @@ class FloodgateAuthConfig {
     // 模块调试日志
     @Comment("config.floodgate.debug")
     var debug: Boolean = false
+
+    // 国际基岩版登录方式的后端尝试列表覆盖
+    @Comment("config.floodgate.backend-attempt-list")
+    var backendAttemptList: BackendAttemptListConfig = BackendAttemptListConfig()
+
+    @ConfigSerializable
+    class BackendAttemptListConfig {
+        // 是否启用本登录方式的后端尝试列表覆盖；false 使用 Velocity 原生尝试列表
+        @Comment("config.floodgate.backend-attempt-list.enabled")
+        var enabled: Boolean = false
+
+        // 按顺序的 Velocity server 名
+        @Comment("config.floodgate.backend-attempt-list.servers")
+        var servers: MutableList<String> = mutableListOf()
+    }
 }
