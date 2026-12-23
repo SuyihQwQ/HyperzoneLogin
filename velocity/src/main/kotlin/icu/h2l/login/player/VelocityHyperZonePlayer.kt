@@ -74,6 +74,10 @@ class VelocityHyperZonePlayer(
     @Volatile
     private var cachedLoginMethodOverride: HyperZoneLoginMethod? = null
 
+    /** GeyserNetease 房间下发的 Velocity 后端尝试列表（server 名，按顺序）。 */
+    @Volatile
+    private var cachedBackendAttempts: List<String> = emptyList()
+
     /**
      * 本次连接实际写入登录成功包的身份快照。
      *
@@ -134,6 +138,13 @@ class VelocityHyperZonePlayer(
         cachedLoginMethodOverride = method
     }
 
+    override val backendAttempts: List<String>
+        get() = cachedBackendAttempts
+
+    override fun updateBackendAttempts(attempts: List<String>) {
+        cachedBackendAttempts = attempts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
     internal fun bindAttachedUser(user: User, activeIdentity: InGameProfile?) {
         cachedUser = user
         cachedActiveInGameProfile = activeIdentity
@@ -151,6 +162,7 @@ class VelocityHyperZonePlayer(
         cachedSubmittedCredential = null
         cachedRegistrationName = null
         cachedLoginMethodOverride = null
+        cachedBackendAttempts = emptyList()
     }
 
     private var proxyPlayer: Player? = null

@@ -70,6 +70,19 @@ class ClientTypeMarkerHandlerTest {
     }
 
     @Test
+    fun `backend route payload updates Velocity backend attempts`() {
+        val player = mockk<HyperZonePlayer>(relaxed = true)
+        val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })
+        val packet = markerPacket("hzl:backend-route", "lobby\nsurvival\nlobby")
+
+        channel.writeInbound(packet)
+
+        verify(exactly = 1) { player.updateBackendAttempts(listOf("lobby", "survival")) }
+        assertSame(packet, channel.readInbound<PluginMessagePacket>())
+        channel.finishAndReleaseAll()
+    }
+
+    @Test
     fun `unrelated plugin channel or unknown payload is ignored`() {
         val player = mockk<HyperZonePlayer>(relaxed = true)
         val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })

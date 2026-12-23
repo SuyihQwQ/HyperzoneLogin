@@ -181,6 +181,21 @@ interface HyperZonePlayer {
     }
 
     /**
+     * GeyserNetease 房间后端路由下发的 Velocity 后端尝试列表（server 名，按顺序）。
+     * 空列表表示未指定，走 Velocity 原有初始服务器选择。
+     */
+    val backendAttempts: List<String>
+        get() = emptyList()
+
+    /**
+     * 记录当前会话的 Velocity 后端尝试列表（由 `hzl:backend-route` 协作负载设置）。
+     * 默认无操作；真实运行时（Velocity）会缓存该会话列表。
+     */
+    fun updateBackendAttempts(attempts: List<String>) {
+        // 默认无操作。
+    }
+
+    /**
      * 当前连接在预登录阶段最终判定出的在线模式。
      *
      * 该值只在第一次创建登录期玩家对象时确定，之后只允许读取，不允许修改。

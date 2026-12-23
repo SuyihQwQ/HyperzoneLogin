@@ -59,6 +59,18 @@ internal class ClientTypeMarkerHandler(
                 }
             }
         }
+        if (msg is PluginMessagePacket && msg.channel == BACKEND_ROUTE_CHANNEL) {
+            runCatching {
+                val content = msg.content()
+                val bytes = ByteArray(content.readableBytes())
+                content.getBytes(content.readerIndex(), bytes)
+                val payload = String(bytes, StandardCharsets.UTF_8).trim()
+                val attempts = payload.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+                if (attempts.isNotEmpty()) {
+                    playerLookup(ctx.channel())?.updateBackendAttempts(attempts)
+                }
+            }
+        }
         ctx.fireChannelRead(msg)
     }
 
@@ -72,6 +84,7 @@ internal class ClientTypeMarkerHandler(
 
     companion object {
         const val CLIENT_TYPE_CHANNEL: String = "hzl:client-type"
+        const val BACKEND_ROUTE_CHANNEL: String = "hzl:backend-route"
         const val HANDLER_NAME: String = "hzl_client_type_marker"
     }
 }

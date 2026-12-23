@@ -31,6 +31,7 @@ import com.velocitypowered.api.event.player.PlayerChooseInitialServerEvent
 import com.velocitypowered.api.network.ProtocolVersion
 import com.velocitypowered.api.permission.PermissionFunction
 import com.velocitypowered.api.proxy.crypto.IdentifiedKey
+import com.velocitypowered.api.proxy.server.RegisteredServer
 import com.velocitypowered.api.util.GameProfile
 import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.MinecraftConnection
@@ -396,6 +397,11 @@ open class OutPreAuthSessionHandlerLogic(
         val event = PlayerChooseInitialServerEvent(player, preferredTarget)
         return server.eventManager.fire(event).thenRunAsync({
             val toTry = event.initialServer.orElse(null)
+            val backendAttempts = HyperZonePlayerManager.getByPlayerOrNull(player)?.backendAttempts.orEmpty()
+            if (backendAttempts.isNotEmpty()) {
+                connectToBackendAttempts(player, backendAttempts, toTry)
+                return@thenRunAsync
+            }
             if (toTry == null) {
                 player.disconnect0(
                     Component.translatable("velocity.error.no-available-servers", NamedTextColor.RED),
@@ -405,6 +411,54 @@ open class OutPreAuthSessionHandlerLogic(
             }
             player.createConnectionRequest(toTry).fireAndForget()
         }, eventLoop)
+    }
+
+    /**
+     * GeyserNetease 房间下发的 Velocity 后端尝试列表：按顺序连接 server 名，
+     * 失败则尝试下一个，全部失败回退到 event.initialServer（原有初始选服逻辑）。
+     */
+    private fun connectToBackendAttempts(
+        player: ConnectedPlayer,
+        attempts: List<String>,
+        fallback: RegisteredServer?
+    ) {
+        val servers = attempts.mapNotNull { name -> server.getServer(name).orElse(null) }
+        if (servers.isEmpty()) {
+            if (fallback != null) {
+                player.createConnectionRequest(fallback).fireAndForget()
+            } else {
+                player.disconnect0(
+                    Component.translatable("velocity.error.no-available-servers", NamedTextColor.RED),
+                    false,
+                )
+            }
+            return
+        }
+        fun tryAt(index: Int) {
+            if (index >= servers.size) {
+                if (fallback != null) {
+                    player.createConnectionRequest(fallback).fireAndForget()
+                } else {
+                    player.disconnect0(
+                        Component.translatable("velocity.error.no-available-servers", NamedTextColor.RED),
+                        false,
+                    )
+                }
+                return
+            }
+            val target = servers[index]
+            player.createConnectionRequest(target).connect().whenComplete { result, throwable ->
+                if (throwable == null && result != null && result.isSuccessful) {
+                    return@whenComplete
+                }
+                debugOutPreTrace {
+                    "outpre.backend-route attempt failed: player=${player.username}, server=${target.serverInfo.name}, " +
+                        "index=${index + 1}/${servers.size}, reason=${throwable?.message ?: result?.reasonComponent?.orElse(null)?.toString()}"
+                }
+                eventLoop.execute { tryAt(index + 1) }
+            }
+        }
+        tryAt(0)
     }
 
     /**
