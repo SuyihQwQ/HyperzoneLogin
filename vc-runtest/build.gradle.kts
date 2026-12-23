@@ -61,6 +61,7 @@ dependencies {
     runtimeOnly(project(":subplugin:compat-raknet"))
     runtimeOnly(project(":subplugin:backend-nanolimbo"))
     runtimeOnly(project(":subplugin:ipjoin-broadcast"))
+    runtimeOnly(project(":subplugin:floodgate-gn"))
 
     // Runtime libraries that are normally downloaded by the main plugin bootstrap.
     // In the dev environment we provide them directly on the classpath so no network

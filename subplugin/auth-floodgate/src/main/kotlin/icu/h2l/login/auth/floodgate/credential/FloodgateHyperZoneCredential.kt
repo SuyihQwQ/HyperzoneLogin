@@ -37,17 +37,14 @@ class FloodgateHyperZoneCredential(
     private val xuid: Long,
     private val suggestedProfileCreateUuid: UUID?,
     private val knownUserUUID: UUID? = null,
-    private val netease: Boolean = false,
 ) : HyperZoneCredential, IPropertiesHolder by PropertiesHolder() {
     override val channelId: String = CHANNEL_ID
     override val credentialId: String = trustedUuid.toString()
 
+    // GN（GeyserNetease）标记由独立 floodgate-gn 模块的 hzl:client-type 处理器覆盖登录方式，
+    // auth-floodgate 本体只提供 Floodgate 默认的“国际基岩版”凭证。
     override val loginMethod: HyperZoneLoginMethod = HyperZoneLoginMethod(
-        kind = if (netease) {
-            HyperZoneLoginMethodKind.FLOODGATE_NETEASE
-        } else {
-            HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL
-        },
+        kind = HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL,
     )
 
     override fun getRegistrationName(): String = trustedName
@@ -134,7 +131,6 @@ class FloodgateHyperZoneCredential(
             xuid = xuid,
             suggestedProfileCreateUuid = suggestedProfileCreateUuid,
             knownUserUUID = knownUserUUID,
-            netease = netease,
         )
     }
 

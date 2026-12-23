@@ -50,6 +50,7 @@ Besides authentication, the repository also includes several supporting modules:
 | `data-merge` | Migration tools for importing data from older systems such as MinecraftLink / legacy ML and AuthMe |
 | `profile-skin` | Skin extraction, repair, caching, and profile skin application for authenticated profiles (including Floodgate/Bedrock textures) |
 | `ipjoin-broadcast` | Looks up a player's IP location on game-area entry and broadcasts it with the login method to game-area players (embedded from the former standalone plugin) |
+| `floodgate-gn` | Floodgate GeyserNetease (NetEase Bedrock) collaboration: hzl:client-type login method marker and hzl:backend-route backend attempt list |
 
 ## Documentation
 
@@ -68,6 +69,7 @@ For module-specific details, see the READMEs inside:
 - [`data-merge`](./subplugin/data-merge/README.md)
 - [`profile-skin`](./subplugin/profile-skin/README.md)
 - [`ipjoin-broadcast`](./subplugin/ipjoin-broadcast/README.md)
+- [`floodgate-gn`](./subplugin/floodgate-gn/README.md)
 
 ## Community
 

@@ -104,6 +104,14 @@ object EmbeddedModuleRegistry {
         implementationClassName = "icu.h2l.login.ipjoin.IpJoinBroadcastSubModule",
     )
 
+    val floodgateGn = EmbeddedModuleSpec(
+        configKey = "floodgateGn",
+        displayName = "Floodgate GeyserNetease",
+        externalPluginId = "hzl-floodgate-gn",
+        implementationClassName = "icu.h2l.login.floodgate.gn.FloodgateGnSubModule",
+        requiredPluginIds = listOf("floodgate"),
+    )
+
     fun instantiate(spec: EmbeddedModuleSpec, classLoader: ClassLoader): HyperSubModule? {
         val moduleClass = try {
             Class.forName(spec.implementationClassName, true, classLoader)

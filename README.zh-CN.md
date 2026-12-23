@@ -42,6 +42,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 | `data-merge` | 从 MinecraftLink / 旧 ML、AuthMe 等旧系统迁移数据 |
 | `profile-skin` | 处理皮肤提取、修复、缓存与最终档案皮肤应用（含 Floodgate/基岩版皮肤） |
 | `ipjoin-broadcast` | 玩家进入游戏区时查询 IP 归属地并连同登录方式向游戏区玩家广播（由原独立插件内置而来） |
+| `floodgate-gn` | Floodgate GeyserNetease（网易基岩版）协作：hzl:client-type 登录方式标记与 hzl:backend-route 后端尝试列表 |
 
 ## 文档入口
 
@@ -60,6 +61,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 - [`data-merge/README.md`](./subplugin/data-merge/README.md)
 - [`profile-skin/README.md`](./subplugin/profile-skin/README.md)
 - [`ipjoin-broadcast/README.md`](./subplugin/ipjoin-broadcast/README.md)
+- [`floodgate-gn/README.md`](./subplugin/floodgate-gn/README.md)
 
 ## 社区
 

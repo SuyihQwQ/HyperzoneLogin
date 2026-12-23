@@ -19,7 +19,7 @@
  *
  */
 
-package icu.h2l.login.inject.network.netty
+package icu.h2l.login.floodgate.gn
 
 import com.velocitypowered.proxy.protocol.packet.PluginMessagePacket
 import icu.h2l.api.player.HyperZoneLoginMethod
@@ -34,19 +34,17 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 
-class ClientTypeMarkerHandlerTest {
+class FloodgateGnClientHandlerTest {
     @Test
     fun `netease marker updates login method and passes packet through`() {
         val player = mockk<HyperZonePlayer>(relaxed = true)
-        val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })
+        val channel = EmbeddedChannel(FloodgateGnClientHandler { player })
         val packet = markerPacket("hzl:client-type", "netease")
 
         channel.writeInbound(packet)
 
         verify(exactly = 1) {
-            player.updateLoginMethod(
-                HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE)
-            )
+            player.updateLoginMethod(HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_NETEASE))
         }
         assertSame(packet, channel.readInbound<PluginMessagePacket>())
         channel.finishAndReleaseAll()
@@ -55,15 +53,13 @@ class ClientTypeMarkerHandlerTest {
     @Test
     fun `international marker updates login method`() {
         val player = mockk<HyperZonePlayer>(relaxed = true)
-        val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })
+        val channel = EmbeddedChannel(FloodgateGnClientHandler { player })
         val packet = markerPacket("hzl:client-type", "international")
 
         channel.writeInbound(packet)
 
         verify(exactly = 1) {
-            player.updateLoginMethod(
-                HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL)
-            )
+            player.updateLoginMethod(HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL))
         }
         assertSame(packet, channel.readInbound<PluginMessagePacket>())
         channel.finishAndReleaseAll()
@@ -72,7 +68,7 @@ class ClientTypeMarkerHandlerTest {
     @Test
     fun `backend route payload updates Velocity backend attempts`() {
         val player = mockk<HyperZonePlayer>(relaxed = true)
-        val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })
+        val channel = EmbeddedChannel(FloodgateGnClientHandler { player })
         val packet = markerPacket("hzl:backend-route", "lobby\nsurvival\nlobby")
 
         channel.writeInbound(packet)
@@ -85,7 +81,7 @@ class ClientTypeMarkerHandlerTest {
     @Test
     fun `unrelated plugin channel or unknown payload is ignored`() {
         val player = mockk<HyperZonePlayer>(relaxed = true)
-        val channel = EmbeddedChannel(ClientTypeMarkerHandler { player })
+        val channel = EmbeddedChannel(FloodgateGnClientHandler { player })
         val otherChannel = markerPacket("brand", "netease")
         val unknownPayload = markerPacket("hzl:client-type", "something-else")
 

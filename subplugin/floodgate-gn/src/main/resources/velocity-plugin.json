@@ -1,0 +1,8 @@
+{
+  "id": "hzl-floodgate-gn",
+  "name": "HyperZoneLogin - Floodgate GeyserNetease",
+  "version": "${pluginVersion}",
+  "authors": ["ksqeib"],
+  "dependencies": [{"id":"hyperzonelogin","optional":false},{"id":"floodgate","optional":true}],
+  "main": "icu.h2l.login.floodgate.gn.FloodgateGnBootstrap"
+}

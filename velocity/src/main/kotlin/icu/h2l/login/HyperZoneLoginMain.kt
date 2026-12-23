@@ -341,6 +341,7 @@ class HyperZoneLoginMain(
         registerEmbeddedModule(EmbeddedModuleRegistry.helperChatSession, coreConfig.modules.helperChatSession)
         registerEmbeddedModule(EmbeddedModuleRegistry.compatRaknet, coreConfig.modules.compatRaknet)
         registerEmbeddedModule(EmbeddedModuleRegistry.ipjoinBroadcast, coreConfig.modules.ipjoinBroadcast)
+        registerEmbeddedModule(EmbeddedModuleRegistry.floodgateGn, coreConfig.modules.floodgateGn)
     }
 
     private fun registerBackendNanolimboEmbeddedModule() {

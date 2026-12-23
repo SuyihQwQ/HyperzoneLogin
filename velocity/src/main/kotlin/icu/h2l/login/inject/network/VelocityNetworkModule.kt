@@ -28,7 +28,6 @@ import icu.h2l.api.net.ClientChannelHandlerRegistry
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.inject.network.listener.NetworkInjectListener
 import icu.h2l.login.inject.network.netty.ClientGameModeTrackerHandler
-import icu.h2l.login.inject.network.netty.ClientTypeMarkerHandler
 import icu.h2l.login.inject.network.netty.HZLChannelInitializer
 import icu.h2l.login.inject.network.netty.HZLServerChannelInitializer
 import icu.h2l.login.inject.network.netty.NettyLoginSessionHandler
@@ -62,9 +61,6 @@ object VelocityNetworkModule {
 
 //        发送到玩家方向（客户端）
         val client = HZLServerChannelInitializer.install(connectionManager)
-        // 客户端类型协作标记（如 GeyserNetease 在登录完成后发送 hzl:client-type=netease）；
-        // 需先于登录处理器挂载，确保登录完成后即可观察到该插件消息。
-        client.registerBefore(ClientTypeMarkerHandler.HANDLER_NAME) { _ -> ClientTypeMarkerHandler() }
         client.registerBefore(HZLServerChannelInitializer.LOGIN_HANDLER_NAME) { channel ->
             val connection = channel.pipeline().get(MinecraftConnection::class.java) ?: return@registerBefore null
             NettyLoginSessionHandler(proxy, connection, channel)

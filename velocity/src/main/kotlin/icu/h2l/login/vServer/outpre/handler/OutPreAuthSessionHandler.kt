@@ -397,7 +397,16 @@ open class OutPreAuthSessionHandlerLogic(
         val event = PlayerChooseInitialServerEvent(player, preferredTarget)
         return server.eventManager.fire(event).thenRunAsync({
             val toTry = event.initialServer.orElse(null)
-            val backendAttempts = HyperZonePlayerManager.getByPlayerOrNull(player)?.backendAttempts.orEmpty()
+            val hyperPlayer = HyperZonePlayerManager.getByPlayerOrNull(player)
+            val overrideAttempts = BackendAttemptListOverride.resolve(hyperPlayer)
+                ?.filter { server.getServer(it).isPresent }
+                .orEmpty()
+            if (overrideAttempts.isNotEmpty()) {
+                // 配置覆盖完全接管尝试列表；列表耗尽时不再回退到 event.initialServer（它本身就是覆盖后的首个候选）。
+                connectToBackendAttempts(player, overrideAttempts, null)
+                return@thenRunAsync
+            }
+            val backendAttempts = hyperPlayer?.backendAttempts.orEmpty()
             if (backendAttempts.isNotEmpty()) {
                 connectToBackendAttempts(player, backendAttempts, toTry)
                 return@thenRunAsync
@@ -414,8 +423,8 @@ open class OutPreAuthSessionHandlerLogic(
     }
 
     /**
-     * GeyserNetease 房间下发的 Velocity 后端尝试列表：按顺序连接 server 名，
-     * 失败则尝试下一个，全部失败回退到 event.initialServer（原有初始选服逻辑）。
+     * 按「后端尝试列表覆盖」配置（按登录方式）或 GeyserNetease 房间下发的尝试列表：
+     * 按顺序连接 server 名，失败则尝试下一个，全部失败回退到 event.initialServer（原有初始选服逻辑）。
      */
     private fun connectToBackendAttempts(
         player: ConnectedPlayer,

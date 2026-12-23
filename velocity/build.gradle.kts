@@ -62,6 +62,7 @@ val embeddedModuleProjects = listOf(
     project(":subplugin:compat-raknet"),
     project(":subplugin:backend-nanolimbo"),
     project(":subplugin:ipjoin-broadcast"),
+    project(":subplugin:floodgate-gn"),
 )
 
 val relocateBstatsCompileOnlyJar = tasks.register<ShadowJar>("relocateBstatsCompileOnlyJar") {

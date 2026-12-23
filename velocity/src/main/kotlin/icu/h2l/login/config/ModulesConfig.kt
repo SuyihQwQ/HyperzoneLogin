@@ -66,4 +66,8 @@ class ModulesConfig {
     // 进服 IP 归属地广播（查询 uapis.cn 并向游戏区玩家广播）
     @Comment("config.modules.ipjoin-broadcast")
     val ipjoinBroadcast: Boolean = true
+
+    // Floodgate GeyserNetease 协作（hzl:client-type / hzl:backend-route）
+    @Comment("config.modules.floodgate-gn")
+    val floodgateGn: Boolean = true
 }

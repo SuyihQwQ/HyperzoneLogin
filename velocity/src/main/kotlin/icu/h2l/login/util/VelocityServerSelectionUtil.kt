@@ -23,6 +23,7 @@ package icu.h2l.login.util
 
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
+import icu.h2l.login.manager.HyperZonePlayerManager
 import java.util.Locale
 
 /**
@@ -36,6 +37,21 @@ internal fun resolveVelocityInitialTargetServerName(
     player: Player,
     vararg excludedServerNames: String,
 ): String? {
+    // 后端尝试列表覆盖（按登录方式）：配置启用且命中时优先于 Velocity 原生的 forced-hosts / attempt-connection-order。
+    val override = runCatching { HyperZonePlayerManager.getByPlayerOrNull(player) }
+        .getOrNull()
+        ?.let(BackendAttemptListOverride::resolve)
+    if (override != null) {
+        val configuredCandidate = override.firstOrNull { candidate ->
+            candidate.isNotBlank() &&
+                !excludedServerNames.any { excluded -> candidate.equals(excluded, ignoreCase = true) } &&
+                proxyServer.getServer(candidate).isPresent
+        }
+        if (configuredCandidate != null) {
+            return configuredCandidate
+        }
+    }
+
     val config = proxyServer.configuration
     val hostKey = player.virtualHost
         .map { it.hostString.lowercase(Locale.ROOT) }

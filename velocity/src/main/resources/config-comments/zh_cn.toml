@@ -51,6 +51,7 @@
 "config.modules.compat-raknet" = "Raknetify2 客户端 pipeline 兼容（仅安装 raknetify 时生效；详细开关见 compat-raknet.toml）"
 "config.modules.backend-nanolimbo" = "内置 NanoLimbo 后端（支持 1.7～26.4；仅 outpre 模式启用；默认开启）"
 "config.modules.ipjoin-broadcast" = "进服 IP 归属地广播（玩家进入游戏区时通过 uapis.cn 查询并向游戏区玩家广播；默认开启，详见 ipjoin-broadcast.toml）"
+"config.modules.floodgate-gn" = "Floodgate GeyserNetease 协作（hzl:client-type 登录方式标记与 hzl:backend-route 后端尝试列表；默认开启）"
 "config.vserver.mode" = "登录服实现模式：backend 或 outpre。推荐 outpre 模式，若有问题请使用backend模式。"
 "config.vserver.remember-requested-server" = "记住认证时收到的服务器跳转请求"
 "config.vserver.is-limbo-backend" = "配置的登录服（backend / outpre 指向的那台）是否就是 limbo（内置 NanoLimbo 或其他 limbo）。若使用真实后端等待服，请设为 false。"
@@ -68,6 +69,13 @@
 "config.vserver.outpre.struck-online-mode" = """
 对在线模式玩家（Velocity 已完成 Mojang 验证）启用直通（struck）模式：
 玩家连入时停留在登录阶段等待认证完成，通过后才发送登录成功并直接进入游戏，跳过等待区。"""
+"config.vserver.backend-attempt-list-override" = "按登录方式覆盖后端尝试列表：启用后按登录方式使用对应列表作为初始服务器尝试顺序；关闭时使用 Velocity 原生的 try/attempt-connection-order 尝试列表"
+"config.vserver.backend-attempt-list-override.enabled" = "是否启用后端尝试列表覆盖（false = 使用 Velocity 原生的尝试列表）"
+"config.vserver.backend-attempt-list-override.yggdrasil-official" = "「正版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
+"config.vserver.backend-attempt-list-override.yggdrasil-skin-site" = "「皮肤站」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
+"config.vserver.backend-attempt-list-override.floodgate-international" = "「国际基岩版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
+"config.vserver.backend-attempt-list-override.floodgate-netease" = "「网易基岩版」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
+"config.vserver.backend-attempt-list-override.offline" = "「离线登录」登录方式的尝试列表（按顺序的 Velocity 服务器名）"
 # BindingCodeConfig
 "config.binding-code.expire-minutes" = "绑定码有效期（分钟）；<= 0 表示永不过期"
 # MessagesConfig

@@ -45,8 +45,36 @@ data class VServerConfig(
     val backend: BackendConfig = BackendConfig(),
 
     @Comment("config.vserver.outpre")
-    val outpre: OutpreConfig = OutpreConfig()
+    val outpre: OutpreConfig = OutpreConfig(),
+
+    @Comment("config.vserver.backend-attempt-list-override")
+    val backendAttemptListOverride: BackendAttemptListOverrideConfig = BackendAttemptListOverrideConfig()
 ) {
+
+    /**
+     * 按登录方式覆盖初始服务器尝试列表。
+     *
+     * 启用时：按当前玩家的 [icu.h2l.api.player.HyperZoneLoginMethodKind] 取对应列表作为
+     * Velocity 初始服务器/后端尝试顺序的覆盖（只取已注册且非认证服的 server）；列表为空或
+     * 无对应登录方式时回退原 Velocity `attempt-connection-order`。
+     * 关闭时：完全使用原 Velocity 的尝试列表。
+     */
+    @Suppress("ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD")
+    @ConfigSerializable
+    data class BackendAttemptListOverrideConfig(
+        @Comment("config.vserver.backend-attempt-list-override.enabled")
+        val enabled: Boolean = false,
+        @Comment("config.vserver.backend-attempt-list-override.yggdrasil-official")
+        val yggdrasilOfficial: List<String> = emptyList(),
+        @Comment("config.vserver.backend-attempt-list-override.yggdrasil-skin-site")
+        val yggdrasilSkinSite: List<String> = emptyList(),
+        @Comment("config.vserver.backend-attempt-list-override.floodgate-international")
+        val floodgateInternational: List<String> = emptyList(),
+        @Comment("config.vserver.backend-attempt-list-override.floodgate-netease")
+        val floodgateNetease: List<String> = emptyList(),
+        @Comment("config.vserver.backend-attempt-list-override.offline")
+        val offline: List<String> = emptyList()
+    )
     @Suppress("ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD")
     @ConfigSerializable
     data class BackendConfig(

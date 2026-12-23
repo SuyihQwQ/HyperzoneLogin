@@ -19,7 +19,7 @@ Auth Floodgate 模块 (`hzl-auth-floodgate`)
 - 若当前名称/身份与已有档案冲突（无法自动建档且未命中自动绑定），模块会提交未绑定凭证并保留会话，让玩家按提示使用 `/rename [新注册名]` 或 `/bindcode use [绑定码]`；不会再出现“提示绑定/改名但实际没有可用凭证”的情况。
 - 阻塞认证回落等待区后的自动重派发不会重复执行 Floodgate 完成流程；`/rename` 与 `/hzl re` 的显式重试会重新执行，并读取会话中由 `/rename` 更新的注册名。
 - 既有 XUID 绑定与游戏身份所属档案冲突时，拒绝自动合并并提示联系管理员；其他无法完成的失败会断开并给出提示。
-- 登录方式：Floodgate 凭证默认标记为“国际基岩版”；当 GeyserNetease（GN，当前同步 1.13.5，需 Geyser 2.12.2 / 网易协议 898）扩展在登录完成后发送 `hzl:client-type=netease` 插件消息时，核心会将该玩家标记为“网易基岩版”（供进服广播等展示）。
+- 登录方式：Floodgate 凭证默认标记为“国际基岩版”；网易基岩版标记由独立的 `floodgate-gn` 模块处理（`hzl:client-type=netease`，当前同步 GeyserNetease 1.15.1，需 Geyser 2.12.2 / 网易协议 898）。
 - 皮肤：模块订阅 Floodgate 2.2.5 的 `SkinApplyEvent`，并兜底读取 FloodgatePlayer 的 `skin_uploaded` 属性；将 Bedrock 皮肤写入代理玩家档案的 `textures` 属性，并以 `ProfileAuthenticatedEvent(entryId=floodgate)` 送入 `profile-skin` 管线（缓存/注入/晚到广播）。已绑定 Java 账号（linked）的玩家默认保留 Java 皮肤。
 - 依赖 Floodgate API `2.2.5-SNAPSHOT`（事件总线与 `SkinApplyEvent`）；运行环境需 Floodgate 2.2.5-SNAPSHOT。
 
