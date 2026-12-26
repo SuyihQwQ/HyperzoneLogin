@@ -22,8 +22,12 @@
 package icu.h2l.login.database
 
 import icu.h2l.api.db.InGameProfileCandidate
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.InGameProfileConflictException
+import icu.h2l.api.profile.ProfileRegistrationMethodResolution
+import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
 import util.MockStaticUtil
@@ -98,6 +102,63 @@ class InGameProfileDatabaseTest {
 
             assertEquals(2, context.service.getInGameProfiles(user.id).size)
             assertEquals(active.id, context.service.getActiveInGameProfile(user.id)!!.id)
+        }
+    }
+
+    @Test
+    fun `create user records registration login method from credential`() {
+        withDatabase { context ->
+            val credential = mockk<HyperZoneCredential>(relaxed = true)
+            every { credential.channelId } returns "yggdrasil:littleskin"
+            every { credential.loginMethod } returns HyperZoneLoginMethod(
+                HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE,
+                "Little Skin",
+            )
+            every { credential.getRegistrationName() } returns "SkinUser"
+            every { credential.getSuggestedGameUuid() } returns null
+
+            val user = context.service.createUser(credential)
+            val expectedMethod = HyperZoneLoginMethod(
+                HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE,
+                "Little Skin",
+            )
+
+            assertEquals(expectedMethod, user.registrationLoginMethod)
+            assertEquals("yggdrasil:littleskin", user.registrationLoginMethodKey)
+
+            val loaded = context.service.getUser(user.id)!!
+            assertEquals(expectedMethod, loaded.registrationLoginMethod)
+            assertEquals("yggdrasil:littleskin", loaded.registrationLoginMethodKey)
+        }
+    }
+
+    @Test
+    fun `legacy user without registration method is backfilled from resolver`() {
+        ProfileRegistrationMethodResolverRegistry.clear()
+        try {
+            withDatabase { context ->
+                val user = context.service.createUser("Legacy", UUID.randomUUID())
+                assertNull(user.registrationLoginMethod)
+
+                val method = HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL)
+                ProfileRegistrationMethodResolverRegistry.register(priority = 1) { target, _ ->
+                    if (target.id == user.id) {
+                        ProfileRegistrationMethodResolution(method, "yggdrasil:mojang")
+                    } else {
+                        null
+                    }
+                }
+
+                val resolved = context.service.getUser(user.id)!!
+                assertEquals(method, resolved.registrationLoginMethod)
+                assertEquals("yggdrasil:mojang", resolved.registrationLoginMethodKey)
+
+                val persisted = context.service.getUser(user.id)!!
+                assertEquals(method, persisted.registrationLoginMethod)
+                assertEquals("yggdrasil:mojang", persisted.registrationLoginMethodKey)
+            }
+        } finally {
+            ProfileRegistrationMethodResolverRegistry.clear()
         }
     }
 

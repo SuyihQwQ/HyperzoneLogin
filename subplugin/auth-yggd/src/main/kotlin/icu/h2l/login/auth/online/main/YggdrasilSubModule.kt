@@ -27,7 +27,11 @@ import icu.h2l.api.db.table.UserTable
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
+import icu.h2l.api.profile.ProfileRegistrationMethodResolution
+import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
 import icu.h2l.login.auth.online.config.YggdrasilConfigLoader
@@ -80,6 +84,25 @@ class YggdrasilSubModule : HyperSubModule {
             databaseManager = databaseManager,
             entryTableManager = entryTableManager,
         )
+        ProfileRegistrationMethodResolverRegistry.register(priority = 100) { user, activeProfile ->
+            val activeUuid = activeProfile?.uuid
+            if (activeUuid == null) return@register null
+            val matched = entryConfigManager.getAllConfigs().values.firstOrNull { entry ->
+                entryDatabaseHelper.findEntriesByProfileId(entry.id, user.id).any { it.uuid == activeUuid }
+            } ?: return@register null
+            val method = HyperZoneLoginMethod(
+                kind = if (isOfficialEntry(matched.id, matched)) {
+                    HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL
+                } else {
+                    HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE
+                },
+                detail = matched.name,
+            )
+            ProfileRegistrationMethodResolution(
+                loginMethod = method,
+                attemptListKey = ChannelIdUtil.getChannelId(matched.id).lowercase(),
+            )
+        }
         UserMergeHandlerRegistry.register(object : UserMergeHandler {
             override val handlerId: String = "auth-yggd"
 
@@ -115,5 +138,13 @@ class YggdrasilSubModule : HyperSubModule {
         this.entryTableManager = entryTableManager
         this.yggdrasilAuthModule = yggdrasilAuthModule
 
+    }
+
+    private fun isOfficialEntry(entryId: String, entry: icu.h2l.login.auth.online.config.EntryConfig): Boolean {
+        if (entryId.equals("mojang", ignoreCase = true)) return true
+        val url = entry.yggdrasil.url
+        val host = Regex("^https?://([^/]+)").find(url)?.groupValues?.getOrNull(1) ?: return false
+        return host.equals("sessionserver.mojang.com", ignoreCase = true) ||
+            host.endsWith(".mojang.com", ignoreCase = true)
     }
 }

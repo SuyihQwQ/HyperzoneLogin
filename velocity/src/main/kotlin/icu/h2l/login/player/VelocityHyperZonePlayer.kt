@@ -78,6 +78,10 @@ class VelocityHyperZonePlayer(
     @Volatile
     private var cachedBackendAttempts: List<String> = emptyList()
 
+    /** 本次登录会话是否刚刚新建了档案。 */
+    @Volatile
+    private var cachedRegistrationCreatedThisSession: Boolean = false
+
     /**
      * 本次连接实际写入登录成功包的身份快照。
      *
@@ -138,6 +142,13 @@ class VelocityHyperZonePlayer(
         cachedLoginMethodOverride = method
     }
 
+    override val registrationCreatedThisSession: Boolean
+        get() = cachedRegistrationCreatedThisSession
+
+    override fun markRegistrationCreatedThisSession() {
+        cachedRegistrationCreatedThisSession = true
+    }
+
     override val backendAttempts: List<String>
         get() = cachedBackendAttempts
 
@@ -163,6 +174,7 @@ class VelocityHyperZonePlayer(
         cachedRegistrationName = null
         cachedLoginMethodOverride = null
         cachedBackendAttempts = emptyList()
+        cachedRegistrationCreatedThisSession = false
     }
 
     private var proxyPlayer: Player? = null

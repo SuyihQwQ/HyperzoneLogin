@@ -25,6 +25,7 @@ import com.velocitypowered.proxy.protocol.packet.PluginMessagePacket
 import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import io.netty.channel.Channel
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -56,7 +57,13 @@ internal class FloodgateGnClientHandler(
     private fun handleClientType(ctx: ChannelHandlerContext, packet: PluginMessagePacket) {
         val payload = readPayload(packet)
         val method = resolveLoginMethod(payload) ?: return
-        playerLookup(ctx.channel())?.updateLoginMethod(method)
+        val player = playerLookup(ctx.channel()) ?: return
+        player.updateLoginMethod(method)
+        // 若本次登录刚刚新建档案（例如阻塞流程中 GN 标记在建档之后才到达），
+        // 将最终登录方式回写为该档案的注册方式。
+        runCatching {
+            HyperZoneUserServiceProvider.getOrNull()?.syncRegistrationLoginMethodFromSession(player)
+        }
     }
 
     private fun handleBackendRoute(ctx: ChannelHandlerContext, packet: PluginMessagePacket) {

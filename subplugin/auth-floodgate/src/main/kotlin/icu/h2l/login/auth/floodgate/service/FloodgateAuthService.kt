@@ -24,6 +24,7 @@ package icu.h2l.login.auth.floodgate.service
 import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.db.InGameProfileCandidate
+import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
@@ -147,6 +148,7 @@ class FloodgateAuthService(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: userName
+        val effectiveLoginMethod = loginPlayer.loginMethod
 
         return try {
             val existingUserUUID = repository.findProfileIdByXuid(xuid)
@@ -180,10 +182,12 @@ class FloodgateAuthService(
                     userUUID = userUUID,
                     suggestedProfileCreateUuid = suggestedProfileCreateUuid,
                 ) ?: createAndBindProfileIfAllowed(
+                    loginPlayer = loginPlayer,
                     xuid = xuid,
                     userName = registrationName,
                     userUUID = userUUID,
                     suggestedProfileCreateUuid = suggestedProfileCreateUuid,
+                    loginMethodOverride = effectiveLoginMethod,
                 )
             }
 
@@ -199,6 +203,7 @@ class FloodgateAuthService(
                     xuid = xuid,
                     suggestedProfileCreateUuid = suggestedProfileCreateUuid,
                     knownUserUUID = null,
+                    loginMethodOverride = effectiveLoginMethod,
                 )
                 return CompleteResult(
                     handled = true,
@@ -214,7 +219,8 @@ class FloodgateAuthService(
                 trustedUuid = userUUID,
                 xuid = xuid,
                 suggestedProfileCreateUuid = suggestedProfileCreateUuid,
-                knownUserUUID = knownUserUUID
+                knownUserUUID = knownUserUUID,
+                loginMethodOverride = effectiveLoginMethod,
             )
             sessionHolder.remove(channel)
             trace("complete success channel=$channel player=$playerName sessionCleared=true")
@@ -327,10 +333,12 @@ class FloodgateAuthService(
     }
 
     private fun createAndBindProfileIfAllowed(
+        loginPlayer: HyperZonePlayer,
         xuid: Long,
         userName: String,
         userUUID: UUID,
         suggestedProfileCreateUuid: UUID?,
+        loginMethodOverride: HyperZoneLoginMethod?,
     ): UUID? {
         // 使用凭证与 ProfileService 交互，避免裸露传递注册名与 UUID
         val candidateCredential = FloodgateHyperZoneCredential(
@@ -338,13 +346,15 @@ class FloodgateAuthService(
             trustedName = userName,
             trustedUuid = userUUID,
             xuid = xuid,
-            suggestedProfileCreateUuid = suggestedProfileCreateUuid
+            suggestedProfileCreateUuid = suggestedProfileCreateUuid,
+            loginMethodOverride = loginMethodOverride,
         )
         if (!userService.canCreateUser(candidateCredential)) {
             return null
         }
 
         val createdUser = userService.createUser(candidateCredential)
+        loginPlayer.markRegistrationCreatedThisSession()
         if (!repository.create(userName, xuid, createdUser.id)) {
             throw IllegalStateException(
                 "Floodgate 玩家 $userName($xuid) User 已创建，但模块绑定写入失败"

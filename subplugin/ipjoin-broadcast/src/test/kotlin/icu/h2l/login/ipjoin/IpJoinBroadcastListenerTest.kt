@@ -26,6 +26,7 @@ import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
 import icu.h2l.api.HyperZoneApi
+import icu.h2l.api.db.User
 import icu.h2l.api.event.area.GameAreaEnterEvent
 import icu.h2l.api.event.area.PlayerAreaTransitionReason
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
@@ -104,6 +105,7 @@ class IpJoinBroadcastListenerTest {
                     "login-method",
                     Component.text("ipjoin-broadcast.login-method-yggdrasil-skin-site"),
                 ),
+                HyperZoneMessagePlaceholder.component("bound-registration", Component.empty()),
             ),
             broadcastCall.placeholders,
         )
@@ -112,6 +114,39 @@ class IpJoinBroadcastListenerTest {
             listOf(HyperZoneMessagePlaceholder.text("name", "Little Skin")),
             labelCall.placeholders,
         )
+    }
+
+    @Test
+    fun `bound login appends profile registration method after login method`() {
+        val joining = player(
+            "Steve",
+            "1.2.3.4",
+            attached = true,
+            loginMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE, "Little Skin"),
+            registrationMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL, "Mojang Official"),
+            registrationKey = "yggdrasil:mojang",
+        )
+        every { proxy.allPlayers } returns listOf(joining)
+        val sent = mutableListOf<Pair<Player, Component>>()
+        captureMessages(listOf(joining), sent)
+
+        val listener = listener {
+            JsonParser.parseString("""{"region":"广东"}""").asJsonObject
+        }
+        listener.onGameAreaEnter(event(joining))
+
+        val broadcastCall = messages.calls.last()
+        assertEquals("ipjoin-broadcast.broadcast", broadcastCall.key)
+        val bound = broadcastCall.placeholders.single { it.name == "bound-registration" }
+        assertTrue(bound is HyperZoneMessagePlaceholder.ComponentValue)
+        assertEquals(
+            "ipjoin-broadcast.bound-registration",
+            PlainTextComponentSerializer.plainText().serialize((bound as HyperZoneMessagePlaceholder.ComponentValue).value),
+        )
+        val boundCall = messages.calls.first { it.key == "ipjoin-broadcast.bound-registration" }
+        val registrationPlaceholder = boundCall.placeholders.single { it.name == "profile-registration-method" }
+        assertTrue(registrationPlaceholder is HyperZoneMessagePlaceholder.ComponentValue)
+        assertTrue(messages.calls.any { it.key == "ipjoin-broadcast.login-method-yggdrasil-official" })
     }
 
     @Test
@@ -302,6 +337,8 @@ class IpJoinBroadcastListenerTest {
         ip: String?,
         attached: Boolean,
         loginMethod: HyperZoneLoginMethod? = null,
+        registrationMethod: HyperZoneLoginMethod? = null,
+        registrationKey: String? = null,
     ): Player {
         val player = mockk<Player>(relaxed = true)
         every { player.uniqueId } returns UUID.randomUUID()
@@ -314,6 +351,15 @@ class IpJoinBroadcastListenerTest {
         val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
         every { hyperPlayer.hasAttachedUser() } returns attached
         every { hyperPlayer.loginMethod } returns loginMethod
+        if (registrationMethod != null) {
+            every { hyperPlayer.attachedUser } returns User(
+                id = UUID.randomUUID(),
+                registrationLoginMethod = registrationMethod,
+                registrationLoginMethodKey = registrationKey,
+            )
+        } else {
+            every { hyperPlayer.attachedUser } returns null
+        }
         hyperPlayersByPlayer[player] = hyperPlayer
         return player
     }

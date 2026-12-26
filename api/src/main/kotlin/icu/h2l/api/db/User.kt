@@ -21,6 +21,7 @@
 
 package icu.h2l.api.db
 
+import icu.h2l.api.player.HyperZoneLoginMethod
 import java.util.*
 
 /**
@@ -33,8 +34,12 @@ import java.util.*
  *
  * @property id 稳定 HZL User UUID
  * @property activeInGameProfileId 当前活动游戏内身份记录 ID；未设置时为 null
+ * @property registrationLoginMethod 该档案最初注册时使用的登录方式（历史档案可能为 null）
+ * @property registrationLoginMethodKey 该注册登录方式对应的分流/配置键（如 `yggdrasil:mojang`）
  */
 data class User(
     val id: UUID,
-    val activeInGameProfileId: UUID? = null
+    val activeInGameProfileId: UUID? = null,
+    val registrationLoginMethod: HyperZoneLoginMethod? = null,
+    val registrationLoginMethodKey: String? = null,
 )

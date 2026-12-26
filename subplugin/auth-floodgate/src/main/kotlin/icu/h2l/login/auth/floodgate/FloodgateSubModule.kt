@@ -27,7 +27,11 @@ import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
+import icu.h2l.api.profile.ProfileRegistrationMethodResolution
+import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
 import icu.h2l.login.auth.floodgate.config.FloodgateAuthConfigLoader
@@ -67,6 +71,17 @@ class FloodgateSubModule : HyperSubModule {
             databaseManager = api.databaseManager,
             table = tableManager.floodgateAuthTable,
         )
+        ProfileRegistrationMethodResolverRegistry.register(priority = 80) { user, activeProfile ->
+            val entry = repository.getByProfileId(user.id) ?: return@register null
+            val activeUuid = activeProfile?.uuid ?: return@register null
+            if (entry.gameUuid != activeUuid && entry.gameUuid != UUID(0L, entry.xuid)) {
+                return@register null
+            }
+            ProfileRegistrationMethodResolution(
+                loginMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL),
+                attemptListKey = "floodgate-international",
+            )
+        }
         val floodgateApiHolder = FloodgateApiHolder()
         val authService = FloodgateAuthService(
             api = api,

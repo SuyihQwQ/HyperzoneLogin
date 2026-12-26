@@ -28,7 +28,11 @@ import icu.h2l.api.log.info
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
+import icu.h2l.api.profile.ProfileRegistrationMethodResolution
+import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
 import icu.h2l.login.auth.offline.command.OfflineAuthCommandRegistrar
@@ -43,6 +47,8 @@ import icu.h2l.login.auth.offline.mail.ReloadingOfflineAuthEmailSender
 import icu.h2l.login.auth.offline.service.OfflineAuthService
 import icu.h2l.login.auth.offline.service.PendingOfflineRegistrationManager
 import icu.h2l.login.auth.offline.totp.OfflineTotpAuthenticator
+import icu.h2l.login.auth.offline.util.ExtraUuidUtils
+import icu.h2l.login.auth.offline.util.uuid.PCL2UUIDUtil
 import java.util.UUID
 
 class OfflineSubModule : HyperSubModule {
@@ -74,6 +80,17 @@ class OfflineSubModule : HyperSubModule {
             databaseManager = databaseManager,
             table = offlineAuthTableManager.offlineAuthTable
         )
+        ProfileRegistrationMethodResolverRegistry.register(priority = 10) { user, activeProfile ->
+            val entry = offlineAuthRepository.getByProfileId(user.id) ?: return@register null
+            val activeUuid = activeProfile?.uuid ?: return@register null
+            val matchesOfflineUuid = activeUuid == ExtraUuidUtils.getNormalOfflineUUID(entry.name) ||
+                runCatching { PCL2UUIDUtil.isPCL2UUID(activeUuid, entry.name) }.getOrDefault(false)
+            if (!matchesOfflineUuid) return@register null
+            ProfileRegistrationMethodResolution(
+                loginMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.OFFLINE),
+                attemptListKey = "offline",
+            )
+        }
         UserMergeHandlerRegistry.register(object : UserMergeHandler {
             override val handlerId: String = "auth-offline"
 

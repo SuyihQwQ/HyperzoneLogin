@@ -127,6 +127,21 @@ interface HyperZonePlayer {
     }
 
     /**
+     * 当前登录会话是否刚刚新建了档案（用于登录后补充精确登录方式时回写注册方式）。
+     */
+    val registrationCreatedThisSession: Boolean
+        get() = false
+
+    /**
+     * 标记当前登录会话刚刚新建了档案。
+     *
+     * 由建档流程在创建 User 成功后调用；核心在登录方式最终确定时据此回写档案注册方式。
+     */
+    fun markRegistrationCreatedThisSession() {
+        // 默认无操作
+    }
+
+    /**
      * 当前登录会话已 attach 的 HZL User 对象。
      *
      * 由核心在 attach 时写入；模块不得直接修改。

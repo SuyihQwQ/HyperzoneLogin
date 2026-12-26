@@ -23,6 +23,8 @@ package icu.h2l.login.database.helper
 
 import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.UserTable
+import icu.h2l.api.player.HyperZoneLoginMethod
+import icu.h2l.api.player.HyperZoneLoginMethodKind
 import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.deleteWhere
@@ -49,12 +51,36 @@ class UserDatabaseHelper(
         }
     }
 
-    fun insert(userUUID: UUID) {
+    fun insert(
+        userUUID: UUID,
+        registrationLoginMethod: HyperZoneLoginMethod? = null,
+        registrationLoginMethodKey: String? = null,
+    ) {
         manager.executeTransaction {
             table.insert {
                 it[table.id] = userUUID
                 it[activeInGameProfileId] = null
+                it[table.registrationLoginMethodKind] = registrationLoginMethod?.kind?.name
+                it[table.registrationLoginMethodDetail] = registrationLoginMethod?.detail?.trim()?.takeIf(String::isNotEmpty)
+                it[table.registrationLoginMethodKey] = registrationLoginMethodKey?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
             }
+        }
+    }
+
+    fun updateRegistrationLoginMethod(
+        userUUID: UUID,
+        registrationLoginMethod: HyperZoneLoginMethod,
+        registrationLoginMethodKey: String?,
+    ) {
+        val updated = manager.executeTransaction {
+            table.update({ table.id eq userUUID }) {
+                it[table.registrationLoginMethodKind] = registrationLoginMethod.kind.name
+                it[table.registrationLoginMethodDetail] = registrationLoginMethod.detail?.trim()?.takeIf(String::isNotEmpty)
+                it[table.registrationLoginMethodKey] = registrationLoginMethodKey?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
+            }
+        }
+        if (updated == 0) {
+            throw IllegalStateException("未找到 User: $userUUID")
         }
     }
 
@@ -83,6 +109,20 @@ class UserDatabaseHelper(
         return UserRow(
             id = row[table.id],
             activeInGameProfileId = row[table.activeInGameProfileId],
+            registrationLoginMethod = parseRegistrationLoginMethod(
+                kind = row[table.registrationLoginMethodKind],
+                detail = row[table.registrationLoginMethodDetail],
+            ),
+            registrationLoginMethodKey = row[table.registrationLoginMethodKey],
+        )
+    }
+
+    private fun parseRegistrationLoginMethod(kind: String?, detail: String?): HyperZoneLoginMethod? {
+        val normalizedKind = kind?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val methodKind = runCatching { HyperZoneLoginMethodKind.valueOf(normalizedKind) }.getOrNull() ?: return null
+        return HyperZoneLoginMethod(
+            kind = methodKind,
+            detail = detail?.trim()?.takeIf(String::isNotEmpty),
         )
     }
 }
@@ -93,4 +133,6 @@ class UserDatabaseHelper(
 data class UserRow(
     val id: UUID,
     val activeInGameProfileId: UUID?,
+    val registrationLoginMethod: HyperZoneLoginMethod? = null,
+    val registrationLoginMethodKey: String? = null,
 )

@@ -50,6 +50,23 @@ class UserTable(prefix: String = "") : Table("${prefix}hzl_user") {
     val activeInGameProfileId = uuid("active_in_game_profile_id").nullable()
 
     /**
+     * 档案注册时使用的登录方式分类（[icu.h2l.api.player.HyperZoneLoginMethodKind] 名称）。
+     *
+     * 旧版本档案没有该信息时为 null；新注册档案在创建 User 时写入。
+     */
+    val registrationLoginMethodKind = varchar("registration_login_method_kind", 64).nullable()
+
+    /**
+     * 档案注册登录方式的展示附加信息（例如皮肤站入口的 name）。
+     */
+    val registrationLoginMethodDetail = varchar("registration_login_method_detail", 255).nullable()
+
+    /**
+     * 档案注册登录方式对应的分流配置键（如 `yggdrasil:mojang`、`floodgate-netease`）。
+     */
+    val registrationLoginMethodKey = varchar("registration_login_method_key", 128).nullable()
+
+    /**
      * 表主键定义。
      */
     override val primaryKey = PrimaryKey(id)

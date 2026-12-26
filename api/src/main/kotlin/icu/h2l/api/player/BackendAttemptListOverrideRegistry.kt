@@ -21,6 +21,7 @@
 
 package icu.h2l.api.player
 
+import icu.h2l.api.db.User
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -34,6 +35,9 @@ import java.util.concurrent.ConcurrentHashMap
  * - Yggdrasil：`authChannelId`（`yggdrasil:<entryId>`，不区分大小写）
  * - Floodgate：`floodgate-international` / `floodgate-netease`（按 loginMethod.kind 区分）
  * - 离线：`offline`
+ *
+ * 分流优先级：档案注册登录方式（[User.registrationLoginMethodKey]）优先于本次登录方式；
+ * 历史档案没有注册方式记录时才回退到当前登录方式。
  */
 object BackendAttemptListOverrideRegistry {
     data class Rule(
@@ -55,24 +59,62 @@ object BackendAttemptListOverrideRegistry {
         providers.clear()
     }
 
-    fun keyFor(hyperPlayer: HyperZonePlayer?): String? {
-        if (hyperPlayer == null) return null
-        val channelId = hyperPlayer.authChannelId?.trim()?.lowercase().orEmpty()
-        if (channelId.startsWith("yggdrasil:")) {
-            return channelId
+    /** 按登录方式与渠道 ID 计算配置键（用于本次登录或注册时记录）。 */
+    fun keyFor(method: HyperZoneLoginMethod?, channelId: String? = null): String? {
+        val channel = channelId?.trim()?.lowercase().orEmpty()
+        if (channel.startsWith("yggdrasil:")) {
+            return channel
         }
-        return when (hyperPlayer.loginMethod?.kind) {
+        return when (method?.kind) {
             HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL -> "floodgate-international"
             HyperZoneLoginMethodKind.FLOODGATE_NETEASE -> "floodgate-netease"
             HyperZoneLoginMethodKind.OFFLINE -> "offline"
             HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL,
-            HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE -> channelId.ifBlank { null }
-            null -> channelId.ifBlank { null }
+            HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE -> channel.ifBlank { null }
+            null -> channel.ifBlank { null }
         }
     }
 
+    /** 当前本次登录方式的键（不含档案注册方式覆盖）。 */
+    fun keyFor(hyperPlayer: HyperZonePlayer?): String? {
+        if (hyperPlayer == null) return null
+        return keyFor(hyperPlayer.loginMethod, hyperPlayer.authChannelId)
+    }
+
+    /** 档案注册登录方式的配置键；历史档案没有记录时回退解析注册登录方式。 */
+    fun registrationKeyFor(user: User?): String? {
+        user ?: return null
+        user.registrationLoginMethodKey?.trim()?.lowercase()?.takeIf(String::isNotEmpty)?.let { return it }
+        return keyFor(user.registrationLoginMethod)
+    }
+
+    /**
+     * 分流实际使用的键：档案注册登录方式优先；旧档案缺少注册方式时回退本次登录方式。
+     */
+    fun effectiveKeyFor(hyperPlayer: HyperZonePlayer?): String? {
+        if (hyperPlayer == null) return null
+        return registrationKeyFor(hyperPlayer.attachedUser) ?: keyFor(hyperPlayer)
+    }
+
+    /**
+     * 本次登录是否为“绑定登录”：当前登录方式与档案注册登录方式不同。
+     * 仅用于进服广播决定是否附加显示档案注册方式。
+     */
+    fun isBoundDifferentMethod(hyperPlayer: HyperZonePlayer?): Boolean {
+        if (hyperPlayer == null) return false
+        val user = hyperPlayer.attachedUser ?: return false
+        val registrationMethod = user.registrationLoginMethod ?: return false
+        val registrationKey = registrationKeyFor(user)
+        val currentKey = keyFor(hyperPlayer)
+        if (registrationKey != null && currentKey != null) {
+            return registrationKey != currentKey
+        }
+        val currentMethod = hyperPlayer.loginMethod ?: return false
+        return registrationMethod != currentMethod
+    }
+
     fun ruleFor(hyperPlayer: HyperZonePlayer?): Rule? {
-        val key = keyFor(hyperPlayer) ?: return null
+        val key = effectiveKeyFor(hyperPlayer) ?: return null
         return providers[key]?.invoke()
     }
 

@@ -1,10 +1,11 @@
 [ipjoin-broadcast]
 # Broadcast template shown when a player enters the game area (MiniMessage).
-# Placeholders: <player> player name, <ip> player IP, <location> IP location, <login-method> login method.
-broadcast = "<gold>[Broadcast]</gold> <green><player></green> <white>joined. IP location:</white> <aqua><location></aqua> <gray>Login method:</gray> <yellow><login-method></yellow>"
+# Placeholders: <player> player name, <ip> player IP, <location> IP location, <login-method> login method, <bound-registration> profile registration suffix for bound logins.
+broadcast = "<gold>[Broadcast]</gold> <green><player></green> <white>joined. IP location:</white> <aqua><location></aqua> <gray>Login method:</gray> <yellow><login-method></yellow><bound-registration>"
 # Replaces <location>/<ip> when the lookup fails or the IP is unavailable.
 unknown = "<gray>Unknown</gray>"
 # Login method display labels (rendered per recipient locale).
+bound-registration = " <gray>Profile registration method:</gray> <yellow><profile-registration-method></yellow>"
 login-method-yggdrasil-official = "Official"
 login-method-yggdrasil-skin-site = "<name>"
 login-method-floodgate-international = "International Bedrock"

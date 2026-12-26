@@ -42,6 +42,7 @@ object IpJoinBroadcastMessages {
         ip: String?,
         location: String?,
         loginMethod: HyperZoneLoginMethod?,
+        registrationMethod: HyperZoneLoginMethod? = null,
     ): Component {
         val placeholders = arrayOf(
             HyperZoneMessagePlaceholder.text("player", playerName),
@@ -50,8 +51,29 @@ object IpJoinBroadcastMessages {
             location?.let { HyperZoneMessagePlaceholder.text("location", it) }
                 ?: HyperZoneMessagePlaceholder.component("location", unknown(recipient)),
             HyperZoneMessagePlaceholder.component("login-method", loginMethodLabel(recipient, loginMethod)),
+            HyperZoneMessagePlaceholder.component(
+                "bound-registration",
+                boundRegistration(recipient, registrationMethod),
+            ),
         )
         return render(recipient, "broadcast", *placeholders)
+    }
+
+    /**
+     * 绑定登录时在登录方式后追加“档案注册方式”片段；null 表示非绑定登录，不显示。
+     */
+    private fun boundRegistration(recipient: CommandSource, registrationMethod: HyperZoneLoginMethod?): Component {
+        if (registrationMethod == null) {
+            return Component.empty()
+        }
+        return render(
+            recipient,
+            "bound-registration",
+            HyperZoneMessagePlaceholder.component(
+                "profile-registration-method",
+                loginMethodLabel(recipient, registrationMethod),
+            ),
+        )
     }
 
     /**

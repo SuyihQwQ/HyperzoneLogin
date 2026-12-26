@@ -25,6 +25,7 @@ import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.event.area.GameAreaEnterEvent
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZoneLoginMethodKind
 import icu.h2l.api.player.HyperZonePlayer
@@ -65,10 +66,11 @@ class IpJoinBroadcastListener(
 
         val playerName = player.username
         val loginMethod = resolveLoginMethod(event.hyperZonePlayer)
+        val registrationMethod = resolveBoundRegistrationMethod(event.hyperZonePlayer)
         val ip = player.remoteAddress.address?.hostAddress
         if (ip == null) {
             logger.warning("无法获取玩家 $playerName 的 IP 地址，将按未知归属地广播")
-            broadcast(playerName, null, null, loginMethod)
+            broadcast(playerName, null, null, loginMethod, registrationMethod)
             return
         }
 
@@ -78,17 +80,17 @@ class IpJoinBroadcastListener(
                     logger.warning(
                         "玩家 $playerName 的 IP 归属地查询异常：${throwable.message ?: throwable.javaClass.simpleName}"
                     )
-                    broadcast(playerName, ip, null, loginMethod)
+                    broadcast(playerName, ip, null, loginMethod, registrationMethod)
                     return@whenComplete
                 }
                 when (result) {
-                    is IpJoinLocationResult.Found -> broadcast(playerName, ip, result.location, loginMethod)
+                    is IpJoinLocationResult.Found -> broadcast(playerName, ip, result.location, loginMethod, registrationMethod)
                     is IpJoinLocationResult.Failed -> {
                         logger.warning("玩家 $playerName 的 IP 归属地查询失败：${result.reason}")
-                        broadcast(playerName, ip, null, loginMethod)
+                        broadcast(playerName, ip, null, loginMethod, registrationMethod)
                     }
 
-                    null -> broadcast(playerName, ip, null, loginMethod)
+                    null -> broadcast(playerName, ip, null, loginMethod, registrationMethod)
                 }
             }
     }
@@ -110,18 +112,27 @@ class IpJoinBroadcastListener(
         }
     }
 
+    /**
+     * 仅当当前登录方式是“绑定登录”（与档案注册方式不同）时返回档案注册方式。
+     */
+    private fun resolveBoundRegistrationMethod(hyperZonePlayer: HyperZonePlayer): HyperZoneLoginMethod? {
+        if (!BackendAttemptListOverrideRegistry.isBoundDifferentMethod(hyperZonePlayer)) return null
+        return hyperZonePlayer.attachedUser?.registrationLoginMethod
+    }
+
     private fun broadcast(
         playerName: String,
         ip: String?,
         location: String?,
         loginMethod: HyperZoneLoginMethod?,
+        registrationMethod: HyperZoneLoginMethod?,
     ) {
         val recipients = api.proxy.allPlayers.filter { recipient ->
             api.hyperZonePlayers.getByPlayerOrNull(recipient)?.hasAttachedUser() == true
         }
         recipients.forEach { recipient ->
             recipient.sendMessage(
-                IpJoinBroadcastMessages.broadcast(recipient, playerName, ip, location, loginMethod)
+                IpJoinBroadcastMessages.broadcast(recipient, playerName, ip, location, loginMethod, registrationMethod)
             )
         }
     }

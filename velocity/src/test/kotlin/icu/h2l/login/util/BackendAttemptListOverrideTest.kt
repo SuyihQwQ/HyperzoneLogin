@@ -21,6 +21,7 @@
 
 package icu.h2l.login.util
 
+import icu.h2l.api.db.User
 import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZoneLoginMethodKind
@@ -40,10 +41,15 @@ class BackendAttemptListOverrideTest {
         BackendAttemptListOverrideRegistry.clearAll()
     }
 
-    private fun player(authChannelId: String?, method: HyperZoneLoginMethod?): HyperZonePlayer {
+    private fun player(
+        authChannelId: String?,
+        method: HyperZoneLoginMethod?,
+        attachedUser: User? = null,
+    ): HyperZonePlayer {
         val player = mockk<HyperZonePlayer>(relaxed = true)
         every { player.authChannelId } returns authChannelId
         every { player.loginMethod } returns method
+        every { player.attachedUser } returns attachedUser
         return player
     }
 
@@ -79,6 +85,52 @@ class BackendAttemptListOverrideTest {
 
         assertNull(BackendAttemptListOverride.resolve(player))
         assertFalse(BackendAttemptListOverride.isExplicitlyDisabled(player))
+    }
+
+    @Test
+    fun `profile registration method takes priority over current login method for routing`() {
+        BackendAttemptListOverrideRegistry.registerProvider("yggdrasil:mojang") {
+            BackendAttemptListOverrideRegistry.Rule(true, listOf("official-lobby"))
+        }
+        BackendAttemptListOverrideRegistry.registerProvider("yggdrasil:littleskin") {
+            BackendAttemptListOverrideRegistry.Rule(true, listOf("skin-lobby"))
+        }
+        val user = User(
+            id = java.util.UUID.randomUUID(),
+            registrationLoginMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL, "Mojang Official"),
+            registrationLoginMethodKey = "yggdrasil:mojang",
+        )
+        val player = player(
+            "yggdrasil:littleskin",
+            HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE, "Little Skin"),
+            attachedUser = user,
+        )
+
+        assertEquals(listOf("official-lobby"), BackendAttemptListOverride.resolve(player))
+        assertTrue(BackendAttemptListOverrideRegistry.isBoundDifferentMethod(player))
+    }
+
+    @Test
+    fun `disabled registration method does not use current method override`() {
+        BackendAttemptListOverrideRegistry.registerProvider("yggdrasil:mojang") {
+            BackendAttemptListOverrideRegistry.Rule(false, listOf("official-lobby"))
+        }
+        BackendAttemptListOverrideRegistry.registerProvider("yggdrasil:littleskin") {
+            BackendAttemptListOverrideRegistry.Rule(true, listOf("skin-lobby"))
+        }
+        val user = User(
+            id = java.util.UUID.randomUUID(),
+            registrationLoginMethod = HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL, "Mojang Official"),
+            registrationLoginMethodKey = "yggdrasil:mojang",
+        )
+        val player = player(
+            "yggdrasil:littleskin",
+            HyperZoneLoginMethod(HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE, "Little Skin"),
+            attachedUser = user,
+        )
+
+        assertNull(BackendAttemptListOverride.resolve(player))
+        assertTrue(BackendAttemptListOverride.isExplicitlyDisabled(player))
     }
 
     @Test

@@ -16,9 +16,10 @@ IpJoinBroadcast 模块 (`hzl-ipjoin-broadcast`)
 - 缓存：成功结果按 IP 缓存 `cache.ttl-seconds` 秒（默认 86400）；`0` 不缓存；失败结果不缓存。
 - 归属地格式化：按 `location.format` 与 `location.fields`（占位符 → JSON 字段路径，点号分隔）拼接，折叠空白；结果为空视为失败。
 - 失败/无 IP：后台记录 warning，广播中 `<location>`（及无 IP 时的 `<ip>`）使用本地化“未知/Unknown”。
-- 玩家可见广播文案位于 `messages/ipjoin-broadcast/{zh_cn,en_us}.toml`（MiniMessage，占位符 `<player>`/`<ip>`/`<location>`/`<login-method>`），按接收者语言逐个渲染。
+- 玩家可见广播文案位于 `messages/ipjoin-broadcast/{zh_cn,en_us}.toml`（MiniMessage，占位符 `<player>`/`<ip>`/`<location>`/`<login-method>`/`<bound-registration>`），按接收者语言逐个渲染。
 - 登录方式展示（`<login-method>`）：Yggdrasil 官方入口显示“正版”，第三方皮肤站显示入口配置的 `name`（不是 `id`）；Floodgate 显示“国际基岩版 / 网易基岩版”（网易版由 GeyserNetease 发送 `hzl:client-type=netease` 插件消息标记）；离线认证显示“离线登录”；未知时显示“未知”。
 - 默认广播模板已加入 `登录方式：<login-method>`；升级时需覆盖 `messages/ipjoin-broadcast/*.toml` 以补齐 `login-method-*` 键。
+- 绑定登录补充（2026-12-26）：当玩家本次登录方式与档案注册方式不同（例如皮肤站登录绑定到正版注册档案）时，模板中的 `<bound-registration>` 会渲染为“档案注册方式：<profile-registration-method>”；非绑定登录渲染为空。新增消息键 `bound-registration`，升级需覆盖 `messages/ipjoin-broadcast/*.toml` 并在 `broadcast` 模板中加入 `<bound-registration>`。
 
 配置
 ----

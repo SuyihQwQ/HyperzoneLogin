@@ -193,6 +193,29 @@ interface HyperZoneUserService {
     }
 
     /**
+     * 更新档案的注册登录方式与对应分流键。
+     *
+     * 仅在新建档案后需要补充更精确的登录方式（例如 Floodgate 登录后由协作模块标记网易版）时调用；
+     * 普通绑定/登录不得覆盖既有档案的注册方式。
+     */
+    fun updateRegistrationLoginMethod(
+        userUUID: UUID,
+        registrationLoginMethod: icu.h2l.api.player.HyperZoneLoginMethod,
+        registrationLoginMethodKey: String? = null,
+    ) {
+        throw UnsupportedOperationException("HyperZoneUserService.updateRegistrationLoginMethod is not supported")
+    }
+
+    /**
+     * 若当前会话刚刚新建了档案，则把会话最终确定的登录方式回写到该档案的注册方式。
+     *
+     * 默认无操作；由核心实现根据会话标记与当前登录方式决定是否回写。
+     */
+    fun syncRegistrationLoginMethodFromSession(player: HyperZonePlayer) {
+        // 默认无操作
+    }
+
+    /**
      * 将一个 HZL User 聚合到另一个 User。
      *
      * 合并方向是 `source -> target`：source 的全部 InGameProfile 与绑定码会迁移到 target，

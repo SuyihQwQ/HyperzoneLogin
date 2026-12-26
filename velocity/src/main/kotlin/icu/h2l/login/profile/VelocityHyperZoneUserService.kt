@@ -26,10 +26,13 @@ import icu.h2l.api.db.InGameProfileCandidate
 import icu.h2l.api.db.User
 import icu.h2l.api.event.profile.UserAttachedEvent
 import icu.h2l.api.log.warn
+import icu.h2l.api.player.BackendAttemptListOverrideRegistry
+import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneCredential
 import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.InGameProfileConflictException
+import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandlerRegistry
 import icu.h2l.api.util.RemapUtils
 import icu.h2l.login.HyperZoneLoginMain
@@ -61,10 +64,31 @@ class VelocityHyperZoneUserService(
 
     override fun getUser(userUUID: UUID): User? {
         val row = userDatabaseHelper.getRow(userUUID) ?: return null
-        return User(
+        val user = User(
             id = row.id,
             activeInGameProfileId = row.activeInGameProfileId,
+            registrationLoginMethod = row.registrationLoginMethod,
+            registrationLoginMethodKey = row.registrationLoginMethodKey,
         )
+        if (row.registrationLoginMethod != null) {
+            return user
+        }
+        // 旧版本档案没有注册方式记录：尝试从模块绑定表按当前活动身份推断并回填。
+        val resolution = ProfileRegistrationMethodResolverRegistry.resolve(
+            user,
+            resolveActiveInGameProfile(row),
+        ) ?: return user
+        return runCatching {
+            userDatabaseHelper.updateRegistrationLoginMethod(
+                user.id,
+                resolution.loginMethod,
+                resolution.attemptListKey,
+            )
+            user.copy(
+                registrationLoginMethod = resolution.loginMethod,
+                registrationLoginMethodKey = resolution.attemptListKey,
+            )
+        }.getOrElse { user }
     }
 
     override fun getUserByName(name: String): User? {
@@ -113,7 +137,17 @@ class VelocityHyperZoneUserService(
     override fun createUser(credential: HyperZoneCredential): User {
         val candidate = resolveProfileCreationCandidate(credential)
         val resolvedUuid = candidate.uuid ?: defaultGameUuid(candidate.name)
-        return createTrustedUser(candidate.copy(uuid = resolvedUuid), resolvedUuid)
+        val registrationMethod = credential.loginMethod
+        val registrationKey = BackendAttemptListOverrideRegistry.keyFor(
+            registrationMethod,
+            credential.channelId,
+        )
+        return createTrustedUser(
+            candidate.copy(uuid = resolvedUuid),
+            resolvedUuid,
+            registrationMethod,
+            registrationKey,
+        )
     }
 
     fun canCreateUser(userName: String, uuid: UUID? = null): Boolean {
@@ -144,7 +178,12 @@ class VelocityHyperZoneUserService(
         )
     }
 
-    private fun createTrustedUser(candidate: InGameProfileCandidate, resolvedUuid: UUID): User {
+    private fun createTrustedUser(
+        candidate: InGameProfileCandidate,
+        resolvedUuid: UUID,
+        registrationLoginMethod: HyperZoneLoginMethod? = null,
+        registrationLoginMethodKey: String? = null,
+    ): User {
         val normalizedCandidate = candidate.copy(name = candidate.name.trim(), uuid = resolvedUuid)
         getCreateBlockedReason(normalizedCandidate)?.let { reason ->
             throw IllegalStateException(reason)
@@ -154,7 +193,13 @@ class VelocityHyperZoneUserService(
         repeat(PROFILE_INSERT_RETRIES) {
             val userUUID = UUID.randomUUID()
             try {
-                return createUserWithInitialIdentity(userUUID, normalizedCandidate, resolvedUuid)
+                return createUserWithInitialIdentity(
+                    userUUID,
+                    normalizedCandidate,
+                    resolvedUuid,
+                    registrationLoginMethod,
+                    registrationLoginMethodKey,
+                )
             } catch (throwable: Throwable) {
                 lastFailure = throwable
             }
@@ -170,10 +215,12 @@ class VelocityHyperZoneUserService(
         userUUID: UUID,
         candidate: InGameProfileCandidate,
         resolvedUuid: UUID,
+        registrationLoginMethod: HyperZoneLoginMethod?,
+        registrationLoginMethodKey: String?,
     ): User {
         var createdProfileId: UUID? = null
         try {
-            userDatabaseHelper.insert(userUUID)
+            userDatabaseHelper.insert(userUUID, registrationLoginMethod, registrationLoginMethodKey)
             val initial = inGameProfileDatabaseHelper.insert(userUUID, candidate.name, resolvedUuid)
             createdProfileId = initial.id
             userDatabaseHelper.setActiveInGameProfileId(userUUID, initial.id)
@@ -181,6 +228,8 @@ class VelocityHyperZoneUserService(
             val user = User(
                 id = userUUID,
                 activeInGameProfileId = initial.id,
+                registrationLoginMethod = registrationLoginMethod,
+                registrationLoginMethodKey = registrationLoginMethodKey,
             )
             return user
         } catch (throwable: Throwable) {
@@ -407,6 +456,29 @@ class VelocityHyperZoneUserService(
         return inGameProfileDatabaseHelper.listByProfileId(row.id).firstOrNull()
     }
 
+    override fun updateRegistrationLoginMethod(
+        userUUID: UUID,
+        registrationLoginMethod: HyperZoneLoginMethod,
+        registrationLoginMethodKey: String?,
+    ) {
+        userDatabaseHelper.updateRegistrationLoginMethod(
+            userUUID,
+            registrationLoginMethod,
+            registrationLoginMethodKey,
+        )
+    }
+
+    override fun syncRegistrationLoginMethodFromSession(player: HyperZonePlayer) {
+        val velocityPlayer = player as? VelocityHyperZonePlayer ?: return
+        if (!velocityPlayer.registrationCreatedThisSession) return
+        val user = player.attachedUser ?: return
+        val method = player.loginMethod ?: return
+        val key = BackendAttemptListOverrideRegistry.keyFor(method, player.authChannelId)
+        updateRegistrationLoginMethod(user.id, method, key)
+        val updated = getUser(user.id) ?: return
+        velocityPlayer.bindAttachedUser(updated, player.activeInGameProfile)
+    }
+
     /**
      * 将 [sourceUserUUID] 聚合到 [targetUserUUID]。
      *
@@ -443,6 +515,15 @@ class VelocityHyperZoneUserService(
         }
 
         inGameProfileDatabaseHelper.reassignUser(source.id, target.id)
+
+        val sourceRegistrationMethod = source.registrationLoginMethod
+        if (target.registrationLoginMethod == null && sourceRegistrationMethod != null) {
+            userDatabaseHelper.updateRegistrationLoginMethod(
+                target.id,
+                sourceRegistrationMethod,
+                source.registrationLoginMethodKey,
+            )
+        }
 
         if (!targetHadActiveIdentity && sourceActiveIdentity != null) {
             userDatabaseHelper.setActiveInGameProfileId(target.id, sourceActiveIdentity.id)
