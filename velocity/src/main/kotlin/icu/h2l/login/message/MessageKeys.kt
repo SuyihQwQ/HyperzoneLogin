@@ -129,6 +129,11 @@ object MessageKeys {
 
     object Player {
         const val ENTER_WAITING_AREA = "player.enter-waiting-area"
+        const val WAITING_AREA_NEXT_AUTH_PENDING = "player.waiting-area-next-auth-pending"
+        const val WAITING_AREA_NEXT_AUTH_TIMEOUT = "player.waiting-area-next-auth-timeout"
+        const val WAITING_AREA_NEXT_AUTH_FAILED = "player.waiting-area-next-auth-failed"
+        const val WAITING_AREA_NEXT_UNBOUND = "player.waiting-area-next-unbound"
+        const val WAITING_AREA_NEXT_VERIFIED = "player.waiting-area-next-verified"
         const val LEAVE_WAITING_AREA = "player.leave-waiting-area"
         const val ENTER_GAME_AREA = "player.enter-game-area"
         const val LEAVE_GAME_AREA = "player.leave-game-area"

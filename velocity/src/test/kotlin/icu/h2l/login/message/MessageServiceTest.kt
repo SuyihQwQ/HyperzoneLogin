@@ -27,6 +27,7 @@ import icu.h2l.login.config.MessagesConfig
 import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -137,7 +138,27 @@ class MessageServiceTest {
             val enter = service.resolveTemplate(locale, MessageKeys.Player.ENTER_WAITING_AREA)
             assertTrue(enter.contains("认证等待区") || enter.contains("authentication waiting area"), enter)
             assertTrue(enter.contains("存档") || enter.contains("data"), enter)
-            assertTrue(enter.contains("/rename") && enter.contains("/bindcode use"), enter)
+            assertTrue(enter.contains("<next-step>"), enter)
+            assertTrue(!enter.contains("/bindcode"), "generic waiting-area prompt must not be bind-only: $enter")
+
+            val pending = service.resolveTemplate(locale, MessageKeys.Player.WAITING_AREA_NEXT_AUTH_PENDING)
+            assertTrue(pending.contains("/login") && pending.contains("/register") && pending.contains("/hzl re"), pending)
+
+            val timeout = service.resolveTemplate(locale, MessageKeys.Player.WAITING_AREA_NEXT_AUTH_TIMEOUT)
+            assertTrue(timeout.contains("超时") || timeout.contains("timed out"), timeout)
+            assertTrue(timeout.contains("/hzl re"), timeout)
+
+            val failed = service.resolveTemplate(locale, MessageKeys.Player.WAITING_AREA_NEXT_AUTH_FAILED)
+            assertTrue(failed.contains("/login") || failed.contains("/register"), failed)
+
+            val unboundNext = service.resolveTemplate(locale, MessageKeys.Player.WAITING_AREA_NEXT_UNBOUND)
+            assertTrue(unboundNext.contains("/rename") && unboundNext.contains("/bindcode use"), unboundNext)
+
+            val verified = service.resolveTemplate(locale, MessageKeys.Player.WAITING_AREA_NEXT_VERIFIED)
+            assertTrue(verified.contains("进入服务器") || verified.contains("Entering the server"), verified)
+
+            val allowed = service.resolveTemplate(locale, MessageKeys.Chat.ONLY_ALLOWED_COMMANDS)
+            assertTrue(allowed.contains("/hzl re"), allowed)
 
             val unbound = service.resolveTemplate(locale, MessageKeys.Player.VERIFIED_UNBOUND)
             assertTrue(
@@ -160,7 +181,15 @@ class MessageServiceTest {
         val service = newService()
         service.load(MessagesConfig())
 
-        service.render(MessageKeys.Player.ENTER_WAITING_AREA)
+        service.render(
+            MessageKeys.Player.ENTER_WAITING_AREA,
+            HyperZoneMessagePlaceholder.component("next-step", Component.text("next")),
+        )
+        service.render(MessageKeys.Player.WAITING_AREA_NEXT_AUTH_PENDING)
+        service.render(MessageKeys.Player.WAITING_AREA_NEXT_AUTH_TIMEOUT)
+        service.render(MessageKeys.Player.WAITING_AREA_NEXT_AUTH_FAILED)
+        service.render(MessageKeys.Player.WAITING_AREA_NEXT_UNBOUND)
+        service.render(MessageKeys.Player.WAITING_AREA_NEXT_VERIFIED)
         service.render(MessageKeys.Player.VERIFIED_UNBOUND)
         service.render(MessageKeys.Player.INGAME_PROFILE_CONFLICT, HyperZoneMessagePlaceholder.text("reason", "test"))
         service.render(MessageKeys.Player.PROFILE_CONFLICT_SELF)

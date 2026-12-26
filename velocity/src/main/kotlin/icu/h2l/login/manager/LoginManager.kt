@@ -43,6 +43,7 @@ import icu.h2l.api.profile.HyperZoneUserService
 import icu.h2l.api.profile.InGameProfileConflictException
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.listener.PlayerAreaLifecycleListener
+import icu.h2l.login.listener.WaitingAreaEntryHint
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.player.VelocityHyperZonePlayer
 import icu.h2l.login.util.debugOutPreTrace
@@ -144,6 +145,7 @@ class LoginManager(
             )
         }
         if (resolvedUser == null) {
+            markWaitingAreaEntryHint(player, WaitingAreaEntryHint.VERIFIED_UNBOUND)
             player.sendMessage(HyperZoneLoginMain.getInstance().messageService.render(player, MessageKeys.Player.VERIFIED_UNBOUND))
             return
         }
@@ -151,6 +153,7 @@ class LoginManager(
         val attachedUser = try {
             attachUser(player, resolvedUser.id)
         } catch (throwable: InGameProfileConflictException) {
+            markWaitingAreaEntryHint(player, WaitingAreaEntryHint.VERIFIED_UNBOUND)
             player.sendMessage(
                 HyperZoneLoginMain.getInstance().messageService.render(
                     player,
@@ -161,7 +164,14 @@ class LoginManager(
             throw throwable
         }
         if (attachedUser == null) {
+            markWaitingAreaEntryHint(player, WaitingAreaEntryHint.VERIFIED_UNBOUND)
             player.sendMessage(HyperZoneLoginMain.getInstance().messageService.render(player, MessageKeys.Player.VERIFIED_UNBOUND))
+        }
+    }
+
+    private fun markWaitingAreaEntryHint(player: HyperZonePlayer, hint: WaitingAreaEntryHint) {
+        player.getProxyPlayerOrNull()?.let { proxyPlayer ->
+            PlayerAreaLifecycleListener.markWaitingAreaEntryHint(proxyPlayer, hint)
         }
     }
 

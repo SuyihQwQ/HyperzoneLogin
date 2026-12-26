@@ -26,6 +26,7 @@ import com.velocitypowered.api.event.player.ServerPostConnectEvent
 import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.event.area.*
 import icu.h2l.api.event.vServer.VServerJoinEvent
+import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.getChannel
 import icu.h2l.login.HyperZoneLoginMain
@@ -33,6 +34,20 @@ import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.message.MessageKeys
 import io.netty.channel.Channel
 import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * 进入认证等待区时的上下文提示类型。
+ *
+ * 等待区并不只用于“绑定/档案冲突”：认证超时、认证失败、认证进行中都会进入等待区，
+ * 进入提示需要按场景显示对应的下一步说明。
+ */
+enum class WaitingAreaEntryHint {
+    AUTH_PENDING,
+    AUTH_TIMEOUT,
+    AUTH_FAILED,
+    VERIFIED_UNBOUND,
+    VERIFIED,
+}
 
 object PlayerAreaLifecycleListener {
     private enum class AreaState {
@@ -46,6 +61,7 @@ object PlayerAreaLifecycleListener {
     )
 
     private val sessionStates = ConcurrentHashMap<Channel, SessionState>()
+    private val pendingEntryHints = ConcurrentHashMap<Channel, WaitingAreaEntryHint>()
 
     fun markWaitingAreaLeavePending(player: Player, reason: PlayerAreaTransitionReason) {
         sessionStates.compute(player.getChannel()) { _, existing ->
@@ -53,6 +69,27 @@ object PlayerAreaLifecycleListener {
                 pendingWaitingLeaveReason = reason
             }
         }
+    }
+
+    /**
+     * 标记玩家即将进入等待区时的上下文提示；[overwrite] 为 false 时保留已存在的更具体提示
+     * （例如先由 overVerify 标记了“认证通过但未绑定”，随后的失败回落不覆盖它）。
+     */
+    fun markWaitingAreaEntryHint(
+        player: Player,
+        hint: WaitingAreaEntryHint,
+        overwrite: Boolean = true,
+    ) {
+        val channel = player.getChannel()
+        if (overwrite) {
+            pendingEntryHints[channel] = hint
+        } else {
+            pendingEntryHints.putIfAbsent(channel, hint)
+        }
+    }
+
+    fun clearWaitingAreaEntryHint(player: Player) {
+        pendingEntryHints.remove(player.getChannel())
     }
 
     fun clearPendingWaitingAreaLeave(player: Player) {
@@ -63,6 +100,7 @@ object PlayerAreaLifecycleListener {
     }
 
     fun onDisconnect(player: Player, hyperZonePlayer: HyperZonePlayer) {
+        pendingEntryHints.remove(player.getChannel())
         val state = sessionStates.remove(player.getChannel()) ?: return
         when (state.currentArea) {
             AreaState.WAITING -> fireWaitingAreaLeave(
@@ -86,6 +124,7 @@ object PlayerAreaLifecycleListener {
         val channel = event.proxyPlayer.getChannel()
         when (sessionStates[channel]?.currentArea) {
             AreaState.WAITING -> {
+                pendingEntryHints.remove(channel)
                 sessionStates[channel] = SessionState(currentArea = AreaState.WAITING)
                 return
             }
@@ -100,10 +139,17 @@ object PlayerAreaLifecycleListener {
         }
 
         sessionStates[channel] = SessionState(currentArea = AreaState.WAITING)
+        val hint = pendingEntryHints.remove(channel)
+            ?: if (event.hyperZonePlayer.hasAttachedUser()) {
+                WaitingAreaEntryHint.VERIFIED
+            } else {
+                WaitingAreaEntryHint.AUTH_PENDING
+            }
         fireWaitingAreaEnter(
             proxyPlayer = event.proxyPlayer,
             hyperZonePlayer = event.hyperZonePlayer,
             reason = PlayerAreaTransitionReason.AUTH_REQUIRED,
+            hint = hint,
         )
     }
 
@@ -161,10 +207,24 @@ object PlayerAreaLifecycleListener {
         proxyPlayer: Player,
         hyperZonePlayer: HyperZonePlayer,
         reason: PlayerAreaTransitionReason,
+        hint: WaitingAreaEntryHint,
     ) {
         val main = HyperZoneLoginMain.getInstance()
         main.proxy.eventManager.fire(WaitingAreaEnterEvent(proxyPlayer, hyperZonePlayer, reason))
-        main.messageService.send(hyperZonePlayer, MessageKeys.Player.ENTER_WAITING_AREA)
+        val nextStep = main.messageService.render(hyperZonePlayer, hint.messageKey())
+        main.messageService.send(
+            hyperZonePlayer,
+            MessageKeys.Player.ENTER_WAITING_AREA,
+            HyperZoneMessagePlaceholder.component("next-step", nextStep),
+        )
+    }
+
+    private fun WaitingAreaEntryHint.messageKey(): String = when (this) {
+        WaitingAreaEntryHint.AUTH_PENDING -> MessageKeys.Player.WAITING_AREA_NEXT_AUTH_PENDING
+        WaitingAreaEntryHint.AUTH_TIMEOUT -> MessageKeys.Player.WAITING_AREA_NEXT_AUTH_TIMEOUT
+        WaitingAreaEntryHint.AUTH_FAILED -> MessageKeys.Player.WAITING_AREA_NEXT_AUTH_FAILED
+        WaitingAreaEntryHint.VERIFIED_UNBOUND -> MessageKeys.Player.WAITING_AREA_NEXT_UNBOUND
+        WaitingAreaEntryHint.VERIFIED -> MessageKeys.Player.WAITING_AREA_NEXT_VERIFIED
     }
 
     private fun fireWaitingAreaLeave(

@@ -5,7 +5,7 @@ player-state-unavailable = "<red>当前无法获取登录态玩家对象。</red
 
 [chat]
 must-verify-before-chat = "<yellow>你还在认证等待区，完成验证后才能聊天。</yellow><gray>请按聊天栏提示完成登录/验证；如想放弃，直接退出游戏即可。</gray>"
-only-allowed-commands = "<yellow>当前处于认证等待区，暂时只能使用认证相关命令。</yellow><gray>请按聊天栏提示操作；档案冲突时可使用 </gray><white>/rename [新注册名]</white><gray> 或 </gray><white>/bindcode use [绑定码]</white><gray>。</gray>"
+only-allowed-commands = "<yellow>当前处于认证等待区，暂时只能使用认证相关命令。</yellow><gray>请按聊天栏提示完成认证；如长时间没有进展，可使用 </gray><white>/hzl re</white><gray> 重新认证或重新连接。</gray>"
 waiting-area-only = "<yellow>该命令仅可在等待区服务器使用。</yellow>"
 
 [rename]
@@ -112,7 +112,12 @@ result = "<green>同步完成：User <white><user_uuid></white><green>，扫描 
 conflict = "<red>冲突：渠道 <channel>，名称 <name>，UUID <uuid>，原因：<reason></red>"
 
 [player]
-enter-waiting-area = "<yellow>你已进入<gold>认证等待区</gold>。</yellow><gray>这里是临时的登录验证空间，不会影响你的存档、背包和账号数据；验证通过后会自动把你送入服务器。</gray><newline/><gray>请按聊天栏提示完成验证。若提示档案冲突，可使用 </gray><white>/rename [新注册名]</white><gray> 或 </gray><white>/bindcode use [绑定码]</white><gray>；如想放弃登录，直接退出游戏即可。</gray>"
+enter-waiting-area = "<yellow>你已进入<gold>认证等待区</gold>。</yellow><gray>这里是临时的登录验证空间，不会影响你的存档、背包和账号数据；验证通过后会自动把你送入服务器。</gray><newline/><next-step>"
+waiting-area-next-auth-pending = "<gray>当前正在等待认证完成：离线账号请使用 </gray><white>/login [密码]</white><gray> 登录，首次进入请使用 </gray><white>/register [密码] [确认密码]</white><gray> 注册；正版、皮肤站与 Floodgate 会自动验证，请稍候。若长时间没有进展，可使用 </gray><white>/hzl re</white><gray> 重新认证或重新连接。</gray>"
+waiting-area-next-auth-timeout = "<yellow>认证请求超时，已暂时进入等待区。</yellow><gray>系统会继续尝试认证：离线账号请使用 </gray><white>/login [密码]</white><gray> 或 </gray><white>/register [密码] [确认密码]</white><gray>；正版、皮肤站与 Floodgate 请稍候。若仍长时间没有进展，可使用 </gray><white>/hzl re</white><gray> 重新认证或重新连接。</gray>"
+waiting-area-next-auth-failed = "<yellow>本次认证尚未完成。</yellow><gray>请按聊天栏中的认证提示操作：离线账号使用 </gray><white>/login [密码]</white><gray> 或 </gray><white>/register [密码] [确认密码]</white><gray>；正版、皮肤站与 Floodgate 会自动验证。若长时间没有进展，可使用 </gray><white>/hzl re</white><gray> 重新认证或重新连接。</gray>"
+waiting-area-next-unbound = "<yellow>认证已通过，但当前身份与已有档案冲突，暂时无法自动建档。</yellow><gray>请按上方提示使用 </gray><white>/rename [新注册名]</white><gray> 修改注册名，或使用 </gray><white>/bindcode use [绑定码]</white><gray> 绑定已有档案；处理成功后会自动进入服务器。</gray>"
+waiting-area-next-verified = "<green>认证已完成，正在进入服务器，请稍候。</green>"
 leave-waiting-area = "<green>你已离开认证等待区。</green>"
 enter-game-area = "<green>你已进入游戏区，祝你游玩愉快！</green>"
 leave-game-area = "<yellow>你已离开游戏区。</yellow>"

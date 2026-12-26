@@ -5,7 +5,7 @@ player-state-unavailable = "<red>Unable to resolve the current login-session pla
 
 [chat]
 must-verify-before-chat = "<yellow>You are still in the authentication waiting area; chat unlocks after verification.</yellow><gray> Follow the chat prompts to sign in; if you want to give up, simply quit the game.</gray>"
-only-allowed-commands = "<yellow>You are in the authentication waiting area; only authentication commands are available right now.</yellow><gray> Follow the chat prompts; if a profile conflict is reported, use </gray><white>/rename [new-name]</white><gray> or </gray><white>/bindcode use [binding-code]</white><gray>.</gray>"
+only-allowed-commands = "<yellow>You are in the authentication waiting area; only authentication commands are available right now.</yellow><gray> Follow the chat prompts to complete verification; if there is no progress for a long time, use </gray><white>/hzl re</white><gray> to re-authenticate or reconnect.</gray>"
 waiting-area-only = "<yellow>This command can only be used in the waiting-area server.</yellow>"
 
 [rename]
@@ -112,7 +112,12 @@ result = "<green>Sync complete: profile <white><user_uuid></white><green>, scann
 conflict = "<red>Conflict: channel <channel>, name <name>, UUID <uuid>, reason: <reason></red>"
 
 [player]
-enter-waiting-area = "<yellow>You have entered the <gold>authentication waiting area</gold>.</yellow><gray> This is a temporary login area; your world, inventory and account data are completely safe. Once verified, you will be sent to the server automatically.</gray><newline/><gray>Follow the chat prompts to verify. If a profile conflict is reported, use </gray><white>/rename [new-name]</white><gray> or </gray><white>/bindcode use [binding-code]</white><gray>; if you want to give up, simply quit the game.</gray>"
+enter-waiting-area = "<yellow>You have entered the <gold>authentication waiting area</gold>.</yellow><gray> This is a temporary login area; your world, inventory and account data are completely safe. Once verified, you will be sent to the server automatically.</gray><newline/><next-step>"
+waiting-area-next-auth-pending = "<gray>Authentication is in progress: offline accounts should use </gray><white>/login [password]</white><gray> to log in, or </gray><white>/register [password] [confirm-password]</white><gray> for first-time registration; official, skin-site and Floodgate accounts verify automatically, please wait. If there is no progress for a long time, use </gray><white>/hzl re</white><gray> to re-authenticate or reconnect.</gray>"
+waiting-area-next-auth-timeout = "<yellow>The authentication request timed out, so you have been moved to the waiting area for now.</yellow><gray> The system will keep trying to authenticate: offline accounts should use </gray><white>/login [password]</white><gray> or </gray><white>/register [password] [confirm-password]</white><gray>; official, skin-site and Floodgate accounts please wait. If there is still no progress, use </gray><white>/hzl re</white><gray> to re-authenticate or reconnect.</gray>"
+waiting-area-next-auth-failed = "<yellow>Authentication has not completed yet.</yellow><gray> Follow the authentication prompts in chat: offline accounts use </gray><white>/login [password]</white><gray> or </gray><white>/register [password] [confirm-password]</white><gray>; official, skin-site and Floodgate accounts verify automatically. If there is no progress for a long time, use </gray><white>/hzl re</white><gray> to re-authenticate or reconnect.</gray>"
+waiting-area-next-unbound = "<yellow>Authentication succeeded, but your current identity conflicts with an existing profile, so a new profile cannot be created automatically.</yellow><gray> Follow the prompt above to choose a new name with </gray><white>/rename [new-name]</white><gray>, or bind to the existing profile with </gray><white>/bindcode use [binding-code]</white><gray>; you will enter the server automatically after that.</gray>"
+waiting-area-next-verified = "<green>Authentication is complete. Entering the server, please wait.</green>"
 leave-waiting-area = "<green>You have left the authentication waiting area.</green>"
 enter-game-area = "<green>You have entered the game area. Have fun!</green>"
 leave-game-area = "<yellow>You have left the game area.</yellow>"

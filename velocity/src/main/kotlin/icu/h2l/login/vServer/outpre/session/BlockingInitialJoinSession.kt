@@ -24,6 +24,8 @@ package icu.h2l.login.vServer.outpre.session
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import icu.h2l.api.player.getChannel
 import icu.h2l.login.HyperZoneLoginMain
+import icu.h2l.login.listener.PlayerAreaLifecycleListener
+import icu.h2l.login.listener.WaitingAreaEntryHint
 import icu.h2l.login.manager.LoginManager
 import icu.h2l.login.player.VelocityHyperZonePlayer
 import icu.h2l.login.vServer.outpre.OutPreState
@@ -52,7 +54,7 @@ internal class BlockingInitialJoinSession(
         owner.publishAuthStartEvent(player, hyperPlayer, state, "beginInitialJoin")
             .whenCompleteAsync({ result, throwable ->
                 if (throwable != null) {
-                    fallbackToWaitingArea(owner, "error=${throwable.message}")
+                    fallbackToWaitingArea(owner, "error=${throwable.message}", WaitingAreaEntryHint.AUTH_FAILED)
                     return@whenCompleteAsync
                 }
                 if (!player.isActive) {
@@ -70,12 +72,23 @@ internal class BlockingInitialJoinSession(
                     LoginManager.Status.SUCCESS,
                     LoginManager.Status.ALREADY_VERIFIED -> Unit
 
+                    LoginManager.Status.TIMEOUT -> {
+                        fallbackToWaitingArea(
+                            owner,
+                            "result=${result.status} reason=${result.reason}",
+                            WaitingAreaEntryHint.AUTH_TIMEOUT,
+                        )
+                    }
+
                     LoginManager.Status.NO_CLAIMS,
                     LoginManager.Status.ALL_FAILED,
-                    LoginManager.Status.TIMEOUT,
                     LoginManager.Status.INTERNAL_ERROR,
                     null -> {
-                        fallbackToWaitingArea(owner, "result=${result?.status} reason=${result?.reason}")
+                        fallbackToWaitingArea(
+                            owner,
+                            "result=${result?.status} reason=${result?.reason}",
+                            WaitingAreaEntryHint.AUTH_FAILED,
+                        )
                     }
                 }
             }, player.getChannel().eventLoop())
@@ -121,13 +134,23 @@ internal class BlockingInitialJoinSession(
         handler.onReleased(preferredTargetServerName)
     }
 
-    private fun fallbackToWaitingArea(owner: OutPreVServerAuth, reason: String) {
+    private fun fallbackToWaitingArea(
+        owner: OutPreVServerAuth,
+        reason: String,
+        hint: WaitingAreaEntryHint,
+    ) {
         if (!fallbackStarted.compareAndSet(false, true)) {
             return
         }
         if (!player.isActive || hyperPlayer.hasAttachedUser()) {
             return
         }
+        // 认证失败回落时若 overVerify 已标记更具体的“认证通过但未绑定/冲突”提示，则不覆盖。
+        PlayerAreaLifecycleListener.markWaitingAreaEntryHint(
+            player,
+            hint,
+            overwrite = hint != WaitingAreaEntryHint.AUTH_FAILED,
+        )
         val fallbackSession = OutPreInitialJoinSessionFactory.waitingAreaFallbackFrom(this)
         owner.replaceInitialSession(player.getChannel(), fallbackSession)
         owner.trace(
