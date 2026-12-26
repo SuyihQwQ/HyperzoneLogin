@@ -12,6 +12,7 @@
 "config.skin.mineskin.upload-endpoint" = "上传模式接口地址（V2 默认：https://api.mineskin.org/v2/generate）"
 "config.skin.mineskin.timeout" = "请求超时时间（毫秒）"
 "config.skin.mineskin.user-agent" = "HTTP User-Agent"
+"config.skin.broadcast-scope" = "晚到/原始皮肤玩家列表广播范围：same-server（仅同一后端，适合按后端隔离 Tab）或 all（全部在线玩家，适合全局 Tab）"
 # ProxyConfig
 "config.skin.proxy" = "出网请求代理设置"
 "config.skin.proxy.type" = "代理类型：DIRECT 直连 / HTTP 高级协议代理 / SOCKS 代理"

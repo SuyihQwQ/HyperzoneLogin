@@ -29,21 +29,28 @@ import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.player.PlayerGameModeTracker
+import icu.h2l.login.profile.skin.config.ProfileSkinConfig
 import icu.h2l.login.profile.skin.config.ProfileSkinDebug
 
 /**
  * 皮肤晚到时的在线刷新广播。
  *
  * Floodgate/Bedrock 皮肤在 Java 登录完成之后才上传；若玩家已经进入游戏区，
- * 仅更新代理玩家档案不足以让其他 Java 客户端看到新皮肤，因此这里向所有在线玩家
+ * 仅更新代理玩家档案不足以让其他 Java 客户端看到新皮肤，因此这里向可见玩家
  * 发送带最新 `textures` 的玩家列表更新包（1.19.3+ 用 `UpsertPlayerInfoPacket`，
  * 1.8–1.19.2 用 `LegacyPlayerListItemPacket`）。
+ *
+ * 广播范围由 [ProfileSkinConfig.broadcastScope] 控制：
+ * - `same-server`（默认）：只发给与目标玩家当前同一后端的在线玩家，避免按后端隔离 Tab 的服务器
+ *   出现“基岩版玩家跨后端显示”；
+ * - `all`：发给全部在线玩家（适合全局 Tab 的服务器）。
  *
  * 通过构造参数 [packetSender] 注入发送实现，便于单元测试验证包内容与目标玩家。
  */
 class ProfileSkinUpdateBroadcaster(
     private val proxy: ProxyServer,
     private val playerAccessor: HyperZonePlayerAccessor,
+    private val config: ProfileSkinConfig = ProfileSkinConfig(),
     private val packetSender: (Player, Any) -> Unit = { player, packet -> sendPacketToPlayer(player, packet) },
 ) {
     /**
@@ -61,6 +68,15 @@ class ProfileSkinUpdateBroadcaster(
         if (!proxyPlayer.isActive) {
             return false
         }
+        val scopeAll = config.broadcastScope.trim().equals("all", ignoreCase = true)
+        val targetServerName = serverNameOf(proxyPlayer)
+        if (!scopeAll && targetServerName == null) {
+            // 目标玩家尚未连上目标后端：仍先写入代理档案属性（放行流程可继续），但不向其他后端广播；
+            // ProfileSkinService 会保留 pending 并在进入游戏区/重试时再按同后端范围发送。
+            ProfileSkinDebug.log {
+                "[ProfileSkinFlow] skin update deferred: target=${hyperZonePlayer.logLabel} has no current server yet (scope=same-server)"
+            }
+        }
 
         // 同步代理玩家档案属性，保证后续再次 apply / 转发时保留该纹理。
         runCatching {
@@ -74,7 +90,7 @@ class ProfileSkinUpdateBroadcaster(
         val gameMode = PlayerGameModeTracker.gameModeFor(profile.id) ?: 0
         val recipients = runCatching { proxy.allPlayers.toList() }.getOrDefault(emptyList())
         ProfileSkinDebug.log {
-            "[ProfileSkinFlow] broadcast skin update: player=${hyperZonePlayer.logLabel}, uuid=${profile.id}, online=${recipients.size}, gameMode=$gameMode"
+            "[ProfileSkinFlow] broadcast skin update: player=${hyperZonePlayer.logLabel}, uuid=${profile.id}, online=${recipients.size}, gameMode=$gameMode, scope=${if (scopeAll) "all" else "same-server"}, server=$targetServerName"
         }
         recipients.forEach { recipient ->
             // 只向已 attach 且已连接目标服（PLAY 阶段）的玩家发送玩家列表更新，避免向等待区/配置阶段写 PLAY 包。
@@ -82,6 +98,9 @@ class ProfileSkinUpdateBroadcaster(
                 playerAccessor.getByPlayerOrNull(recipient)?.hasAttachedUser() == true
             }.getOrDefault(false)
             if (!attached || !recipient.currentServer.isPresent) {
+                return@forEach
+            }
+            if (!scopeAll && (targetServerName == null || serverNameOf(recipient) != targetServerName)) {
                 return@forEach
             }
             val packets = buildPackets(recipient.protocolVersion, profile, gameMode)
@@ -98,6 +117,18 @@ class ProfileSkinUpdateBroadcaster(
         }
         return true
     }
+
+    /** 本次皮肤更新的玩家列表包是否已经可以投递（same-server 模式下目标必须已连上后端）。 */
+    fun isDeliveryComplete(hyperZonePlayer: HyperZonePlayer): Boolean {
+        val proxyPlayer = hyperZonePlayer.getProxyPlayerOrNull() ?: return false
+        if (!proxyPlayer.isActive) return false
+        if (config.broadcastScope.trim().equals("all", ignoreCase = true)) return true
+        return serverNameOf(proxyPlayer) != null
+    }
+
+    private fun serverNameOf(player: Player): String? = runCatching {
+        player.currentServer.map { it.serverInfo.name }.orElse(null)
+    }.getOrNull()
 
     internal fun buildPackets(protocolVersion: ProtocolVersion, profile: GameProfile, gameMode: Int = 0): List<Any> {
         return when {

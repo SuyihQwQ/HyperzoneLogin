@@ -24,12 +24,15 @@ package icu.h2l.login.profile.skin.service
 import com.velocitypowered.api.network.ProtocolVersion
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
+import com.velocitypowered.api.proxy.ServerConnection
+import com.velocitypowered.api.proxy.server.ServerInfo
 import com.velocitypowered.api.util.GameProfile
 import com.velocitypowered.proxy.protocol.packet.LegacyPlayerListItemPacket
 import com.velocitypowered.proxy.protocol.packet.UpsertPlayerInfoPacket
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.player.HyperZonePlayerAccessor
 import icu.h2l.api.player.PlayerGameModeTracker
+import icu.h2l.login.profile.skin.config.ProfileSkinConfig
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -38,6 +41,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.net.InetSocketAddress
+import java.util.Optional
 import java.util.UUID
 
 class ProfileSkinUpdateBroadcasterTest {
@@ -82,6 +87,7 @@ class ProfileSkinUpdateBroadcasterTest {
         every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
         every { hyperPlayer.logLabel } returns "BedrockPlayer"
         every { targetProxy.isActive } returns true
+        every { targetProxy.currentServer } returns Optional.of(serverConnection("lobby"))
 
         val modern = recipient("JavaModern", ProtocolVersion.MINECRAFT_1_21, attached = true)
         val legacy = recipient("JavaLegacy", ProtocolVersion.MINECRAFT_1_19_1, attached = true)
@@ -113,6 +119,78 @@ class ProfileSkinUpdateBroadcasterTest {
         assertEquals(profile.name, legacyItem.name)
         assertEquals(listOf(texture), legacyItem.properties)
         assertEquals(3, legacyItem.gameMode)
+    }
+
+    @Test
+    fun `same-server scope only sends packets to recipients on the target backend`() {
+        val proxy = mockk<ProxyServer>(relaxed = true)
+        val targetProxy = mockk<Player>(relaxed = true)
+        val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
+        every { hyperPlayer.getApplyGameProfile() } returns profile
+        every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
+        every { hyperPlayer.logLabel } returns "BedrockPlayer"
+        every { targetProxy.isActive } returns true
+        every { targetProxy.currentServer } returns Optional.of(serverConnection("lobby"))
+
+        val same = recipient("SameServer", ProtocolVersion.MINECRAFT_1_21, attached = true, serverName = "lobby")
+        val other = recipient("OtherServer", ProtocolVersion.MINECRAFT_1_21, attached = true, serverName = "survival")
+        every { proxy.allPlayers } returns listOf(same, other)
+        val accessor = mockk<HyperZonePlayerAccessor>(relaxed = true)
+        every { accessor.getByPlayerOrNull(same) } returns attachedHyperPlayer()
+        every { accessor.getByPlayerOrNull(other) } returns attachedHyperPlayer()
+        val sent = mutableListOf<Pair<Player, Any>>()
+        val broadcaster = ProfileSkinUpdateBroadcaster(proxy, accessor) { player, packet -> sent += player to packet }
+
+        assertTrue(broadcaster.broadcastSkinUpdate(hyperPlayer))
+        assertTrue(broadcaster.isDeliveryComplete(hyperPlayer))
+        assertEquals(listOf(same), sent.map { it.first })
+    }
+
+    @Test
+    fun `all scope sends packets to recipients on every backend`() {
+        val proxy = mockk<ProxyServer>(relaxed = true)
+        val targetProxy = mockk<Player>(relaxed = true)
+        val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
+        every { hyperPlayer.getApplyGameProfile() } returns profile
+        every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
+        every { hyperPlayer.logLabel } returns "BedrockPlayer"
+        every { targetProxy.isActive } returns true
+        every { targetProxy.currentServer } returns Optional.of(serverConnection("lobby"))
+
+        val same = recipient("SameServer", ProtocolVersion.MINECRAFT_1_21, attached = true, serverName = "lobby")
+        val other = recipient("OtherServer", ProtocolVersion.MINECRAFT_1_21, attached = true, serverName = "survival")
+        every { proxy.allPlayers } returns listOf(same, other)
+        val accessor = mockk<HyperZonePlayerAccessor>(relaxed = true)
+        every { accessor.getByPlayerOrNull(same) } returns attachedHyperPlayer()
+        every { accessor.getByPlayerOrNull(other) } returns attachedHyperPlayer()
+        val sent = mutableListOf<Pair<Player, Any>>()
+        val config = ProfileSkinConfig().apply { broadcastScope = "all" }
+        val broadcaster = ProfileSkinUpdateBroadcaster(proxy, accessor, config) { player, packet -> sent += player to packet }
+
+        assertTrue(broadcaster.broadcastSkinUpdate(hyperPlayer))
+        assertEquals(listOf(same, other), sent.map { it.first })
+    }
+
+    @Test
+    fun `same-server scope defers broadcast until target connects to a backend`() {
+        val proxy = mockk<ProxyServer>(relaxed = true)
+        val targetProxy = mockk<Player>(relaxed = true)
+        val hyperPlayer = mockk<HyperZonePlayer>(relaxed = true)
+        every { hyperPlayer.getApplyGameProfile() } returns profile
+        every { hyperPlayer.getProxyPlayerOrNull() } returns targetProxy
+        every { targetProxy.isActive } returns true
+        every { targetProxy.currentServer } returns Optional.empty()
+
+        val sent = mutableListOf<Pair<Player, Any>>()
+        val broadcaster = ProfileSkinUpdateBroadcaster(
+            proxy,
+            mockk<HyperZonePlayerAccessor>(relaxed = true),
+        ) { player, packet -> sent += player to packet }
+
+        // 档案属性仍会写入（放行可继续），但同后端范围下没有目标服务器时不投递玩家列表包。
+        assertTrue(broadcaster.broadcastSkinUpdate(hyperPlayer))
+        assertFalse(broadcaster.isDeliveryComplete(hyperPlayer))
+        assertTrue(sent.isEmpty())
     }
 
     @Test
@@ -149,12 +227,26 @@ class ProfileSkinUpdateBroadcasterTest {
         assertTrue(sent.isEmpty())
     }
 
-    private fun recipient(name: String, protocolVersion: ProtocolVersion, attached: Boolean): Player {
+    private fun recipient(
+        name: String,
+        protocolVersion: ProtocolVersion,
+        attached: Boolean,
+        serverName: String = "lobby",
+    ): Player {
         val player = mockk<Player>(relaxed = true)
         every { player.username } returns name
         every { player.protocolVersion } returns protocolVersion
-        every { player.currentServer } returns java.util.Optional.of(mockk(relaxed = true))
+        every { player.currentServer } returns Optional.of(serverConnection(serverName))
         return player
+    }
+
+    private fun serverConnection(serverName: String): ServerConnection {
+        val connection = mockk<ServerConnection>(relaxed = true)
+        every { connection.serverInfo } returns ServerInfo(
+            serverName,
+            InetSocketAddress.createUnresolved("127.0.0.1", 25565),
+        )
+        return connection
     }
 
     private fun attachedHyperPlayer(): HyperZonePlayer {

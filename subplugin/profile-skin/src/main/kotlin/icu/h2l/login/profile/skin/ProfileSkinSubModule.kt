@@ -98,7 +98,7 @@ class ProfileSkinSubModule : HyperSubModule {
             }
         })
         authenticatedListener = ProfileSkinAuthenticatedListener(proxy)
-        val updateBroadcaster = ProfileSkinUpdateBroadcaster(proxy, api.hyperZonePlayers)
+        val updateBroadcaster = ProfileSkinUpdateBroadcaster(proxy, api.hyperZonePlayers, config = config)
         selfReplayService = ProfileSkinSelfReplayService(
             api.hyperZonePlayers,
             runtimeCache

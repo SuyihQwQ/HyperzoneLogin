@@ -72,6 +72,7 @@ class ProfileSkinServiceNetEaseRawTest {
         val playerAccessor = mockk<HyperZonePlayerAccessor>(relaxed = true)
         val broadcaster = mockk<ProfileSkinUpdateBroadcaster>(relaxed = true)
         every { broadcaster.broadcastSkinUpdate(hyperPlayer) } returns true
+        every { broadcaster.isDeliveryComplete(hyperPlayer) } returns true
 
         val service = ProfileSkinService(
             config = ProfileSkinConfig(),
@@ -122,6 +123,7 @@ class ProfileSkinServiceNetEaseRawTest {
         val playerAccessor = mockk<HyperZonePlayerAccessor>(relaxed = true)
         val broadcaster = mockk<ProfileSkinUpdateBroadcaster>(relaxed = true)
         every { broadcaster.broadcastSkinUpdate(hyperPlayer) } returnsMany listOf(false, true)
+        every { broadcaster.isDeliveryComplete(hyperPlayer) } returns true
 
         val service = ProfileSkinService(
             config = ProfileSkinConfig(),

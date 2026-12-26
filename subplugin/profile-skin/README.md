@@ -18,6 +18,7 @@
 - 在 `ToBackendPacketReplacer` 与 `GameProfileRequestEvent` 的最终替换阶段，通过 `ProfilePropertiesApplyEvent` 将缓存后的 `textures` 注入最终档案
 - 支持 Floodgate/Bedrock 皮肤（`entryId=floodgate`）：默认按受信任上游签名纹理处理（不调用 MineSkin 修复），写入 `skin_cache` 与内存缓存；玩家已进入游戏区时通过 `UpsertPlayerInfoPacket` / `LegacyPlayerListItemPacket` 向在线玩家广播刷新
 - 网易基岩皮肤：GeyserNetease（当前同步 1.15.1，需 Geyser 2.12.2 / 网易协议 898）在登录完成后通过 `hzl:skin` 自定义负载发送 64×64 PNG（Floodgate Global API 不接受网易登录链，无法走 SkinApplyEvent）。`NetEaseSkinChannelHandler` 接收后由 `ProfileSkinService.acceptRawBedrockSkinAsync` 调用 HZL 自己的 MineSkin `restoreUploaded` 生成 signed textures，走同一缓存/晚到广播链路
+- 晚到/原始皮肤广播范围（2026-12-26）：`profile-skin.toml` 新增 `broadcast-scope`，默认 `same-server`（仅发给与目标玩家当前同一后端的在线玩家，避免按后端隔离 Tab 的服务器把基岩版玩家显示到其他后端）；全局 Tab 服务器可设为 `all`。目标尚未连上后端时先写入代理档案并保留 pending，进入游戏区后补发。
 - 皮肤应用时序（2026-12-22）：`ProfileSkinReadinessRegistry` 跟踪 `hzl:skin` RECEIVED/COMPLETED/FAILED，核心放行前按状态等待（未收到 1.2s 宽限、收到后等 MineSkin 最长 6s、失败立即放行；普通 Floodgate 2s，绑定不同 UUID 仅 500ms 宽限）；晚到/原始皮肤广播带 500/1500/3000/5000ms 重试与 `GameAreaEnterEvent`/`PlayerFinishConfigurationEvent` 触发，`ProfileSkinSelfReplayService.replaySelf` 补本人回放；`MineSkinClient` 对 408/429/5xx/IOException 自动重试一次（Retry-After/rateLimit.delay，500–3000ms）
 - 核心 `ProfilePropertiesApplySupport` 会合并代理玩家档案上已有的 `properties`（如 Floodgate 写入的 `textures`），避免重建档案时丢失
 - self replay / 晚到广播构造玩家列表包时使用核心 `PlayerGameModeTracker` 记录的真实 gameMode（配置完成 replay 延迟 100ms，等待目标服 JoinGame/PlayerInfo），避免 `ADD_PLAYER` 默认 gameMode=0 覆盖旁观模式导致无法穿墙

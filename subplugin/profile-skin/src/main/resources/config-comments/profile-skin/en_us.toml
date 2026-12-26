@@ -12,6 +12,7 @@
 "config.skin.mineskin.upload-endpoint" = "Upload mode API endpoint (V2 default: https://api.mineskin.org/v2/generate)"
 "config.skin.mineskin.timeout" = "Request timeout (ms)"
 "config.skin.mineskin.user-agent" = "HTTP User-Agent"
+"config.skin.broadcast-scope" = "Late/raw skin player-list broadcast scope: same-server (only players on the same backend; for per-backend tab lists) or all (all online players; for global tab lists)"
 # ProxyConfig
 "config.skin.proxy" = "Proxy settings for outbound requests"
 "config.skin.proxy.type" = "Proxy type: DIRECT for none, HTTP for a high-level protocol proxy, SOCKS for a SOCKS proxy"

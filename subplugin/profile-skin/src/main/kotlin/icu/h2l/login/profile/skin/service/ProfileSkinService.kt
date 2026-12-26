@@ -356,10 +356,13 @@ class ProfileSkinService(
             return true
         }
         if (tryBroadcastLateSkinInternal(hyperZonePlayer)) {
-            pendingRawSkinBroadcasts.remove(hyperZonePlayer)
+            // 代理档案已写入（放行流程可继续），即使目标尚未连上后端也标记就绪。
             ProfileSkinReadinessRegistry.markCompleted(hyperZonePlayer.loginIdentity.uuid)
-            replaySelfIfInPlay(hyperZonePlayer)
-            return true
+            if (updateBroadcaster?.isDeliveryComplete(hyperZonePlayer) != false) {
+                pendingRawSkinBroadcasts.remove(hyperZonePlayer)
+                replaySelfIfInPlay(hyperZonePlayer)
+                return true
+            }
         }
         return false
     }
@@ -369,9 +372,11 @@ class ProfileSkinService(
             return true
         }
         if (tryBroadcastLateSkinInternal(hyperZonePlayer)) {
-            pendingLateSkinBroadcasts.remove(hyperZonePlayer)
-            replaySelfIfInPlay(hyperZonePlayer)
-            return true
+            if (updateBroadcaster?.isDeliveryComplete(hyperZonePlayer) != false) {
+                pendingLateSkinBroadcasts.remove(hyperZonePlayer)
+                replaySelfIfInPlay(hyperZonePlayer)
+                return true
+            }
         }
         return false
     }

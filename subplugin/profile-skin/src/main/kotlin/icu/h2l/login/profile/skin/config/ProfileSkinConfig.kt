@@ -43,6 +43,10 @@ class ProfileSkinConfig {
     @Comment("config.skin.cache-retention-days")
     var cacheRetentionDays: Int = 30
 
+    // 晚到/原始皮肤玩家列表广播范围：same-server（仅同一后端，适合按后端隔离 Tab）或 all（全部在线玩家，适合全局 Tab）
+    @Comment("config.skin.broadcast-scope")
+    var broadcastScope: String = "same-server"
+
     // MineSkin 修复配置
     @Comment("config.skin.mineskin")
     var mineSkin: MineSkinConfig = MineSkinConfig()
