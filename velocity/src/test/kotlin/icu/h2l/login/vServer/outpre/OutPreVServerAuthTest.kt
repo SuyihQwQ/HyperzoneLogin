@@ -24,6 +24,7 @@ package icu.h2l.login.vServer.outpre
 import com.velocitypowered.api.event.EventManager
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.server.RegisteredServer
+import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.MinecraftConnection
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import icu.h2l.api.HyperZoneApi
@@ -47,11 +48,13 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.spyk
+import io.mockk.verify
 import io.netty.channel.embedded.EmbeddedChannel
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Paths
@@ -130,6 +133,39 @@ class OutPreVServerAuthTest {
 
         assertTrue(outPre.getInitialSession(onlineSession.player) is BlockingInitialJoinSession)
         assertTrue(outPre.getInitialSession(offlineSession.player) is BridgeWaitingAreaJoinSession)
+    }
+
+    @Test
+    fun `init creates raw unregistered auth server instead of adding it to velocity server list`() {
+        MockStaticUtil.setCoreConfig(CoreConfig())
+        val proxy = mockk<VelocityServer>(relaxed = true)
+        every { proxy.getServer("outpre-auth") } returns Optional.empty()
+        val raw = mockk<RegisteredServer>(relaxed = true)
+        every { proxy.createRawRegisteredServer(any()) } returns raw
+
+        val outPre = OutPreVServerAuth(proxy)
+        outPre.init(mockk())
+
+        verify(exactly = 0) { proxy.registerServer(any()) }
+        verify(exactly = 1) {
+            proxy.createRawRegisteredServer(match { it.name == "outpre-auth" && it.address.port == 30066 })
+        }
+        assertSame(raw, outPre.registeredServer)
+    }
+
+    @Test
+    fun `init reuses manually configured auth server without re-registering it`() {
+        MockStaticUtil.setCoreConfig(CoreConfig())
+        val proxy = mockk<VelocityServer>(relaxed = true)
+        val existing = mockk<RegisteredServer>(relaxed = true)
+        every { proxy.getServer("outpre-auth") } returns Optional.of(existing)
+
+        val outPre = OutPreVServerAuth(proxy)
+        outPre.init(mockk())
+
+        verify(exactly = 0) { proxy.registerServer(any()) }
+        verify(exactly = 0) { proxy.createRawRegisteredServer(any()) }
+        assertSame(existing, outPre.registeredServer)
     }
 
     @Test

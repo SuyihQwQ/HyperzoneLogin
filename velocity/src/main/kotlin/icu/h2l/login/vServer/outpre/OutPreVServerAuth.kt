@@ -227,15 +227,13 @@ class OutPreVServerAuth(
             ?: throw IllegalStateException("OutPre requires VelocityServer runtime")
         val authTargetLabel = configuredAuthTargetLabel()
 
-        // 检查服务器是否已经注册，如果已经存在则直接获取，避免重复注册
+        // 等待区认证服不自动注册进 Velocity server 列表（避免出现在 /server、Tab 补全等玩家可见列表）。
+        // 若用户已在 velocity.toml 的 servers 中手动配置同名条目（例如 ViaVersion 需要），则复用该条目；
+        // 否则创建不进入 ServerMap 的 raw RegisteredServer，仅用于内部桥接连接。
         val existingServer = proxy.getServer(authTargetLabel).getOrNull()
-        if (existingServer == null) {
-            val outPreServerInfo = ServerInfo(authTargetLabel, authAddress)
-            server.registerServer(outPreServerInfo)
-            registeredServer = proxy.getServer(authTargetLabel).getOrNull()
-        } else {
-            registeredServer = existingServer
-        }
+        registeredServer = existingServer ?: server.createRawRegisteredServer(
+            ServerInfo(authTargetLabel, authAddress)
+        )
     }
 
     internal fun trace(message: String) {
