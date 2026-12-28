@@ -56,6 +56,10 @@ class OfflineMatchConfig {
             val slim = true
         }
 
+        // 未携带 UUID 的旧客户端（<1.20.2）处理策略：online（默认，按在线处理）或 offline（按离线处理）
+        @Comment("config.offline.match.uuid.no-uuid")
+        val noUuid: String = "online"
+
         // 是否允许全0的UUID(Zalith) 匹配为离线
         @Comment("config.offline.match.uuid.zero")
         val zero = true

@@ -33,9 +33,13 @@ object ExtraUuidUtils {
     fun matchType(holderUUID: UUID?, name: String): OfflineUUIDType {
         val cfg = AuthOfflineConfigLoader.getConfig().match
         if (holderUUID == null) {
-            // null UUID 只可能在 match.uuid.zero=true 时按 Zalith 全零语义匹配为离线；
-            // zero=false 时必须视为未知，不能绕过配置直接判离线。
-            return if (cfg.uuidMatch.zero) OfflineUUIDType.ZERO else OfflineUUIDType.UNKNOWN
+            // <1.20.2 客户端 LoginStart 不携带 UUID。默认按在线处理，避免误把正版/在线玩家判为离线；
+            // 仅当显式配置 no-uuid = "offline"（或由 Host 前缀/代理强制离线）时才按离线处理。
+            return if (cfg.uuidMatch.noUuid.trim().equals("offline", ignoreCase = true)) {
+                OfflineUUIDType.NO_UUID
+            } else {
+                OfflineUUIDType.UNKNOWN
+            }
         }
 
         return when {

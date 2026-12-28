@@ -92,6 +92,7 @@ Auth Offline 模块 (hzl-auth-offline)
 开发者提示
 -----------
 - 若要在主插件中使用或测试本模块，请以主插件的 `registerModule(...)` 方式注册 `OfflineSubModule`，或直接运行 Velocity 并放置两个插件（主插件 + 本模块）以完成自动集成。
+- 旧客户端（<1.20.2）的 LoginStart 不携带 UUID：`ExtraUuidUtils.matchType` 对 `null` UUID 默认返回 `UNKNOWN`（按在线处理，避免误把正版玩家判为离线）；离线旧客户端请使用离线 Host 前缀（`offline`/`o-`）、代理离线模式，或在 `auth-offline.toml` 设置 `[match.uuid-match] no-uuid = "offline"` 显式按离线处理。`uuid-match.zero` 仅匹配客户端显式上报的全 0 UUID。
 - 登录成功身份预解析：`OfflineLoginIdentityResolveListener` 监听 `ResolveLoginSuccessIdentityEvent`；离线登录名已绑定到 User 时，等待区桥接流程在发出登录成功包前直接采用该 User 的活动 InGameProfile 身份，避免 `/bindcode use` 绑定到其他 UUID 档案后客户端与服务端实体 UUID 不一致（tab 同名双条目、旁观无法穿墙）。
 
 解绑行为

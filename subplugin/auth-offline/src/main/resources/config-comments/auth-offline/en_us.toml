@@ -49,6 +49,7 @@
 "config.offline.match.uuid" = "UUID matching settings"
 "config.offline.match.host" = "Host matching settings"
 "config.offline.match.host.start" = "Host prefixes treated as offline connections"
+"config.offline.match.uuid.no-uuid" = "Policy for legacy clients without a UUID in LoginStart (<1.20.2): online (default, treat as online) or offline (treat as offline; alternatively use an offline Host prefix)"
 "config.offline.match.uuid.zero" = "Allow all-zero UUID (Zalith) to match as offline"
 "config.offline.match.uuid.offline" = "Allow default UUID generation method to match as offline"
 "config.offline.match.uuid.pcl2" = "PCL2 launcher matching details"

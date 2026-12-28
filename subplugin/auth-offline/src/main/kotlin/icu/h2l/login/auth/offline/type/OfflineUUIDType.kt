@@ -25,6 +25,7 @@ enum class OfflineUUIDType {
     OFFLINE,
     PCL,
     ZERO,
+    NO_UUID,
     UNKNOWN
 }
 

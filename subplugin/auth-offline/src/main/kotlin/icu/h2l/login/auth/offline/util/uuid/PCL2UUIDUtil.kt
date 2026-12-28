@@ -171,8 +171,9 @@ object PCL2UUIDUtil {
         var currentUuid = uuid
         while (!matchesSlim(currentUuid, isSlim)) {
             val lastPart = currentUuid.substring(27)
-            if (lastPart == "fffff") {
-                currentUuid = "${currentUuid.substring(0, 27)}00000"
+            if (lastPart == "00000") {
+                // 向下调整时从 00000 回绕到 fffff，避免减一后出现负数（例如 "000-1"）导致解析异常。
+                currentUuid = "${currentUuid.substring(0, 27)}fffff"
             } else {
                 val nextNum = lastPart.toLong(16) - 1
                 currentUuid = "${currentUuid.substring(0, 27)}${nextNum.toString(16).lowercase().padStart(5, '0')}"

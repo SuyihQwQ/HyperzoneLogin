@@ -49,6 +49,7 @@
 "config.offline.match.uuid" = "UUID匹配设定"
 "config.offline.match.host" = "Host匹配设定"
 "config.offline.match.host.start" = "匹配为离线连接的 Host 前缀列表"
+"config.offline.match.uuid.no-uuid" = "未携带 UUID 的旧客户端（<1.20.2）处理策略：online（默认，按在线处理）或 offline（按离线处理；也可改用离线 Host 前缀）"
 "config.offline.match.uuid.zero" = "是否允许全0的UUID(Zalith) 匹配为离线"
 "config.offline.match.uuid.offline" = "是否允许默认uuid生成方法 匹配为离线"
 "config.offline.match.uuid.pcl2" = "关于PCL2启动器匹配的细节设定"
