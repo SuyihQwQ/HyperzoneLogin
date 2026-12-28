@@ -6,7 +6,7 @@
 **语言 / Languages：** [English](README.md) | [简体中文](README.zh-CN.md)
 
 **Fork 维护者：** [SuyihQwQ](https://github.com/SuyihQwQ)
-**客户端 / 代理兼容：** 支持 Velocity 4.4.1 支持的全部 Minecraft 协议版本——从 1.7.2 到 26.4.1。`player-info-forwarding-mode` 支持 `modern`、`legacy`、`bungeeguard`、`none`；所有后端都为 1.13+ 时推荐 `modern`，必须使用 1.13 以下服务端时才使用 `legacy` / `bungeeguard`。支持 Velocity-CTD 的每服务器 forwarding mode。
+**客户端 / 代理兼容：** 支持 Velocity 4.4.1 支持的全部 Minecraft 协议版本——从 1.7.2 到 26.4.1。`player-info-forwarding-mode` 支持 `modern`、`legacy`、`bungeeguard`（不支持 `none`，启动时会直接拒绝）；所有后端都为 1.13+ 时推荐 `modern`，必须使用 1.13 以下服务端时才使用 `legacy` / `bungeeguard`。支持 Velocity-CTD 的每服务器 forwarding mode。
 
 > **推荐与 [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) 配合使用。**
 > 本 HyperZoneLogin 分支面向网易（我的世界中国版）基岩版客户端，与上面的 GeyserNetease 分支配套：提供网易 3.10 / 基岩版 1.21.130（协议 898）支持，以及 `auth-floodgate` 和 `profile-skin` 使用的 `hzl:client-type` 标记与 `hzl:skin` 网易皮肤桥接。

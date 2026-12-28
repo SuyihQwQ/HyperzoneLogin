@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.test.assertFailsWith
 import java.util.UUID
 
 class ForwardingModeSupportTest {
@@ -35,12 +36,23 @@ class ForwardingModeSupportTest {
         assertEquals(ForwardingMode.LEGACY, parseForwardingModeName("legacy"))
         assertEquals(ForwardingMode.BUNGEEGUARD, parseForwardingModeName("bungee-guard"))
         assertEquals(ForwardingMode.BUNGEEGUARD, parseForwardingModeName("BUNGEE_GUARD"))
-        assertEquals(ForwardingMode.NONE, parseForwardingModeName(null))
-        assertEquals(ForwardingMode.NONE, parseForwardingModeName("none"))
+        assertEquals(null, parseForwardingModeName(null))
+        assertEquals(null, parseForwardingModeName("none"))
+        assertEquals(null, parseForwardingModeName("NONE"))
         assertTrue(isModernForwarding(ForwardingMode.MODERN))
         assertTrue(isLegacyForwarding(ForwardingMode.LEGACY))
         assertTrue(isLegacyForwarding(ForwardingMode.BUNGEEGUARD))
         assertFalse(isLegacyForwarding(ForwardingMode.MODERN))
+    }
+
+    @Test
+    fun `none forwarding mode is rejected`() {
+        assertFailsWith<IllegalStateException> {
+            requireSupportedForwardingMode("none", "player-info-forwarding-mode")
+        }
+        assertFailsWith<IllegalStateException> {
+            requireSupportedForwardingMode(null, "player-info-forwarding-mode")
+        }
     }
 
     @Test

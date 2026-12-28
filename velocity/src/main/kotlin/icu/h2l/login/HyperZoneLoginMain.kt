@@ -49,6 +49,7 @@ import icu.h2l.login.command.HyperZoneLoginCommand
 import icu.h2l.login.command.RenameCommand
 import icu.h2l.login.command.UnbindCommand
 import icu.h2l.login.compat.VelocityLoginCompatibilityProvider
+import icu.h2l.login.util.validateForwardingConfiguration
 import icu.h2l.login.config.*
 import icu.h2l.login.database.DatabaseConfig
 import icu.h2l.login.database.helper.BindingCodeDatabaseHelper
@@ -276,6 +277,7 @@ class HyperZoneLoginMain(
         val velocityServer = proxy as? VelocityServer
             ?: throw IllegalStateException("HyperZoneLogin requires VelocityServer, got ${proxy.javaClass.name}")
         VelocityLoginCompatibilityProvider.verify(velocityServer)
+        validateForwardingConfiguration(velocityServer)
         VelocityNetworkModule.install(plugin)
 
 //        最后加载嵌入式子模块

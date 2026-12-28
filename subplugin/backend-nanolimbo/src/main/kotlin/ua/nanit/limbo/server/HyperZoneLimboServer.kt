@@ -225,7 +225,10 @@ class HyperZoneLimboServer(
                 info.type = InfoForwarding.Type.MODERN
                 forwardingSecretForOverride?.let { info.secretKey = it }
             }
-            "NONE" -> info.type = InfoForwarding.Type.NONE
+            "NONE" -> throw IllegalStateException(
+                "HyperZoneLogin 不支持 player-info-forwarding-mode=none；请使用 modern、legacy 或 bungeeguard"
+            )
+            else -> throw IllegalStateException("不支持的 infoForwarding 类型: $raw")
         }
         Log.info("NanoLimbo infoForwarding type overridden by HZL: %s", info.type)
     }

@@ -71,7 +71,7 @@ class LoginProfilePacketReplacer(
     private lateinit var hyperPlayer: HyperZonePlayer
     private lateinit var targetServerName: String
     private lateinit var config: VelocityConfiguration
-    private var forwardingMode: ForwardingMode = ForwardingMode.NONE
+    private lateinit var forwardingMode: ForwardingMode
 
     /** 由事件监听器确认后的最终替换档案；仅在 initFields 成功（modified=true）后有效。 */
     private lateinit var replacedProfile: GameProfile

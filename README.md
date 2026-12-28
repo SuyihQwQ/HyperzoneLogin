@@ -6,7 +6,7 @@ It is designed for servers that need to support multiple login flows under one u
 **Languages:** [English](README.md) | [简体中文](README.zh-CN.md)
 
 **Fork maintainer:** [SuyihQwQ](https://github.com/SuyihQwQ)
-**Client / proxy compatibility:** Supports every Minecraft protocol version supported by Velocity 4.4.1 — from 1.7.2 through 26.4.1. `player-info-forwarding-mode` may be `modern`, `legacy`, `bungeeguard` or `none`; `modern` is recommended when all backend servers are Minecraft 1.13+, while `legacy` / `bungeeguard` are for networks that must use servers below 1.13. Velocity-CTD per-server forwarding modes are respected.
+**Client / proxy compatibility:** Supports every Minecraft protocol version supported by Velocity 4.4.1 — from 1.7.2 through 26.4.1. `player-info-forwarding-mode` may be `modern`, `legacy` or `bungeeguard` (`none` is not supported and is rejected at startup); `modern` is recommended when all backend servers are Minecraft 1.13+, while `legacy` / `bungeeguard` are for networks that must use servers below 1.13. Velocity-CTD per-server forwarding modes are respected.
 
 
 > **Recommended to use with [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease).**
