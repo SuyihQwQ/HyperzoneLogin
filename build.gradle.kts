@@ -372,7 +372,8 @@ val buildVelocityCtd = tasks.register<Exec>("buildVelocityCtd") {
     doFirst {
         val onWindows = System.getProperty("os.name").lowercase().contains("windows")
         val wrapper = rootDir.resolve(if (onWindows) "gradlew.bat" else "gradlew").absolutePath
-        val base = if (onWindows) listOf("cmd", "/c", wrapper) else listOf(wrapper)
+        // 仓库中 gradlew 可能因 checkout/打包丢失可执行位，Unix 下显式通过 bash 启动，避免 CTD 构建失败。
+        val base = if (onWindows) listOf("cmd", "/c", wrapper) else listOf("bash", wrapper)
         commandLine(
             *(base + listOf("--no-daemon") + projectProperties + listOf(
                 ":velocity:jar",
