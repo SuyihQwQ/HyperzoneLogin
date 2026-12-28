@@ -26,6 +26,7 @@ import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.MinecraftConnection
+import com.velocitypowered.proxy.server.VelocityRegisteredServer
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.event.auth.LoginHandleRequestEvent
@@ -140,7 +141,7 @@ class OutPreVServerAuthTest {
         MockStaticUtil.setCoreConfig(CoreConfig())
         val proxy = mockk<VelocityServer>(relaxed = true)
         every { proxy.getServer("outpre-auth") } returns Optional.empty()
-        val raw = mockk<RegisteredServer>(relaxed = true)
+        val raw = mockk<VelocityRegisteredServer>(relaxed = true)
         every { proxy.createRawRegisteredServer(any()) } returns raw
 
         val outPre = OutPreVServerAuth(proxy)
@@ -157,7 +158,7 @@ class OutPreVServerAuthTest {
     fun `init reuses manually configured auth server without re-registering it`() {
         MockStaticUtil.setCoreConfig(CoreConfig())
         val proxy = mockk<VelocityServer>(relaxed = true)
-        val existing = mockk<RegisteredServer>(relaxed = true)
+        val existing = mockk<VelocityRegisteredServer>(relaxed = true)
         every { proxy.getServer("outpre-auth") } returns Optional.of(existing)
 
         val outPre = OutPreVServerAuth(proxy)
