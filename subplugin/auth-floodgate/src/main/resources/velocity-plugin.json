@@ -2,7 +2,7 @@
   "id": "hzl-auth-floodgate",
   "name": "HyperZoneLogin - Auth Floodgate",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false},{"id":"floodgate","optional":true}],
   "main": "icu.h2l.login.auth.floodgate.AuthFloodgateBootstrap"
 }

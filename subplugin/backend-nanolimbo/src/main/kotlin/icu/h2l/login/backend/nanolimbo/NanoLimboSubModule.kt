@@ -45,6 +45,8 @@ class NanoLimboSubModule : HyperSubModule {
         writeForwardingSecret(api, dataDirectory)
 
         val server = HyperZoneLimboServer(dataDirectory)
+        server.forwardingModeOverride = resolveVelocityForwardingMode(api)
+        server.forwardingSecretForOverride = resolveForwardingSecret(api)
         limboServer = server
 
         api.proxy.eventManager.register(api, object {
@@ -87,6 +89,16 @@ class NanoLimboSubModule : HyperSubModule {
         }.onFailure { throwable ->
             warn { "backend-nanolimbo 写入 forwarding.secret 失败: ${throwable.message}" }
         }
+    }
+
+    private fun resolveVelocityForwardingMode(api: HyperZoneApi): String? {
+        val configuration = api.proxy.configuration
+        return runCatching {
+            configuration.javaClass.methods
+                .firstOrNull { it.name == "getPlayerInfoForwardingMode" && it.parameterCount == 0 }
+                ?.invoke(configuration)
+                ?.toString()
+        }.getOrNull()
     }
 
     private fun resolveForwardingSecret(api: HyperZoneApi): ByteArray? {

@@ -2,7 +2,7 @@
   "id": "hzl-data-merge",
   "name": "HyperZoneLogin - Data Merge",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false}],
   "main": "icu.h2l.login.merge.DataMergeBootstrap"
 }

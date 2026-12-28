@@ -2,7 +2,7 @@
   "id":"hyperzonelogin",
   "name":"HyperZoneLogin",
   "version":"${pluginVersion}",
-  "authors":["ksqeib"],
+  "authors":["SuyihQwQ"],
   "dependencies":[{"id":"limboapi","optional":true},{"id":"floodgate","optional":true}],
   "main":"icu.h2l.login.HyperZoneLoginBootstrap"
 }

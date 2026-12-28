@@ -1,0 +1,86 @@
+/*
+ * This file is part of HyperZoneLogin, licensed under the GNU Affero General Public License v3.0 or later.
+ *
+ * Copyright (C) ksqeib (庆灵) <ksqeib@qq.com>
+ * Copyright (C) contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package icu.h2l.login.util
+
+import com.velocitypowered.api.util.GameProfile
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.util.UUID
+
+class ForwardingModeSupportTest {
+    @Test
+    fun `forwarding mode names parse across official and ctd spellings`() {
+        assertEquals(ForwardingMode.MODERN, parseForwardingModeName("MODERN"))
+        assertEquals(ForwardingMode.LEGACY, parseForwardingModeName("legacy"))
+        assertEquals(ForwardingMode.BUNGEEGUARD, parseForwardingModeName("bungee-guard"))
+        assertEquals(ForwardingMode.BUNGEEGUARD, parseForwardingModeName("BUNGEE_GUARD"))
+        assertEquals(ForwardingMode.NONE, parseForwardingModeName(null))
+        assertEquals(ForwardingMode.NONE, parseForwardingModeName("none"))
+        assertTrue(isModernForwarding(ForwardingMode.MODERN))
+        assertTrue(isLegacyForwarding(ForwardingMode.LEGACY))
+        assertTrue(isLegacyForwarding(ForwardingMode.BUNGEEGUARD))
+        assertFalse(isLegacyForwarding(ForwardingMode.MODERN))
+    }
+
+    @Test
+    fun `legacy forwarding address contains host ip and undashed uuid`() {
+        val profile = GameProfile(UUID.fromString("11111111-2222-3333-4444-555555555555"), "Steve", emptyList())
+        val address = buildForwardingHandshakeAddress(
+            ForwardingMode.LEGACY,
+            "play.example.com",
+            "1.2.3.4",
+            profile,
+            "secret".toByteArray(),
+        )
+        val parts = address.split('\u0000')
+        assertEquals("play.example.com", parts[0])
+        assertEquals("1.2.3.4", parts[1])
+        assertEquals("11111111222233334444555555555555", parts[2])
+    }
+
+    @Test
+    fun `bungee guard address adds token property and modern leaves host unchanged`() {
+        val profile = GameProfile(UUID.fromString("11111111-2222-3333-4444-555555555555"), "Steve", emptyList())
+        val address = buildForwardingHandshakeAddress(
+            ForwardingMode.BUNGEEGUARD,
+            "play.example.com",
+            "1.2.3.4",
+            profile,
+            "secret".toByteArray(),
+        )
+        assertTrue(address.contains("bungeeguard-token"))
+        assertTrue(address.contains("secret"))
+
+        assertEquals(
+            "play.example.com",
+            buildForwardingHandshakeAddress(
+                ForwardingMode.MODERN,
+                "play.example.com",
+                "1.2.3.4",
+                profile,
+                "secret".toByteArray(),
+            ),
+        )
+    }
+}

@@ -31,6 +31,7 @@ import com.velocitypowered.proxy.protocol.netty.MinecraftEncoder
 import com.velocitypowered.proxy.protocol.packet.*
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket
 import icu.h2l.login.HyperZoneLoginMain
+import icu.h2l.login.util.isModernForwarding
 import icu.h2l.login.manager.HyperChatCommandManagerImpl
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.util.debugOutPreTrace
@@ -104,12 +105,8 @@ class OutPreBackendBridgeSessionHandler(
     override fun handle(packet: LoginPluginMessagePacket): Boolean {
         val connection = bridge.ensureConnected()
         val config = bridge.proxyServer.configuration
-//        CTD兼容
-//        if (config.playerInfoForwardingMode == PlayerInfoForwarding.MODERN
-//            && packet.channel == PlayerDataForwarding.CHANNEL
-//        ) {
-        if (packet.channel == PlayerDataForwarding.CHANNEL
-        ) {
+        // 仅 MODERN 转发使用 velocity:player_info 登录插件消息；LEGACY / BUNGEEGUARD 走 Handshake 地址转发。
+        if (isModernForwarding(bridge.forwardingMode()) && packet.channel == PlayerDataForwarding.CHANNEL) {
             val requestedForwardingVersion = resolveRequestedForwardingVersionFromRequest(packet.content())
             val forwardingData = PlayerDataForwarding.createForwardingData(
                 config.forwardingSecret,

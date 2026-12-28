@@ -2,7 +2,7 @@
   "id": "hzl-profile-skin",
   "name": "HyperZoneLogin - Profile Skin",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false}],
   "main": "icu.h2l.login.profile.skin.ProfileSkinBootstrap"
 }

@@ -2,7 +2,7 @@
   "id": "hzl-compat-raknet",
   "name": "HyperZoneLogin - Compat RakNet",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [
     {"id": "hyperzonelogin", "optional": false},
     {"id": "raknetify", "optional": true}

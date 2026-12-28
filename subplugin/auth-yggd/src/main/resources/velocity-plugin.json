@@ -2,7 +2,7 @@
   "id": "hzl-auth-yggd",
   "name": "HyperZoneLogin - Auth Yggdrasil",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false}],
   "main": "icu.h2l.login.auth.online.AuthYggdBootstrap"
 }

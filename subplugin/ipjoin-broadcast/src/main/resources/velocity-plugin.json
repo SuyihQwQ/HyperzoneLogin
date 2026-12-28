@@ -2,7 +2,7 @@
   "id": "hzl-ipjoin-broadcast",
   "name": "HyperZoneLogin - IP Join Broadcast",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [
     {"id": "hyperzonelogin", "optional": false}
   ],

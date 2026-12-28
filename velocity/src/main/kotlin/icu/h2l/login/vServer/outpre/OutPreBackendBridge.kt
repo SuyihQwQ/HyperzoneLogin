@@ -36,6 +36,10 @@ import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket
 import com.velocitypowered.proxy.server.VelocityRegisteredServer
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.reflect.VelocityInternalAccess
+import icu.h2l.login.util.ForwardingMode
+import icu.h2l.login.util.buildForwardingHandshakeAddress
+import icu.h2l.login.util.effectiveForwardingMode
+import icu.h2l.login.util.resolveForwardedPlayerIp
 import icu.h2l.login.vServer.outpre.handler.bridge.OutPreBackendBridgeSessionHandler
 import io.netty.channel.ChannelFutureListener
 import java.net.InetSocketAddress
@@ -182,7 +186,15 @@ class OutPreBackendBridge(
         val handshake = HandshakePacket()
         handshake.setIntent(HandshakeIntent.LOGIN)
         handshake.protocolVersion = protocolVersion
-        handshake.serverAddress = vServerConfig.outpre.resolveOutprePresentedHost(targetAddress)
+        val presentedHost = vServerConfig.outpre.resolveOutprePresentedHost(targetAddress)
+        val forwardingMode = forwardingMode()
+        handshake.serverAddress = buildForwardingHandshakeAddress(
+            mode = forwardingMode,
+            host = presentedHost,
+            playerIp = resolveForwardedPlayerIp(player.remoteAddress.address.hostAddress),
+            profile = player.gameProfile,
+            forwardingSecret = proxyServer.configuration.forwardingSecret,
+        )
         handshake.port = vServerConfig.outpre.resolveOutprePresentedPort(targetAddress)
         connection.delayedWrite(handshake)
         connection.protocolVersion = protocolVersion
@@ -194,6 +206,9 @@ class OutPreBackendBridge(
         connection.delayedWrite(loginPacket)
         connection.flush()
     }
+
+    /** 当前 outpre 桥接目标服务器的实际 forwarding mode（CTD 支持 per-server mode）。 */
+    internal fun forwardingMode(): ForwardingMode = effectiveForwardingMode(proxyServer.configuration, registeredServer)
 
     fun ensureConnected(): MinecraftConnection {
         return backendConnection ?: throw IllegalStateException("OutPre backend bridge is not connected")

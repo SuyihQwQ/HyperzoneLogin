@@ -28,6 +28,7 @@ import com.velocitypowered.proxy.config.VelocityConfiguration
 import com.velocitypowered.proxy.connection.MinecraftConnection
 import com.velocitypowered.proxy.connection.PlayerDataForwarding
 import com.velocitypowered.proxy.protocol.ProtocolUtils
+import com.velocitypowered.proxy.protocol.packet.HandshakePacket
 import com.velocitypowered.proxy.protocol.packet.LoginPluginResponsePacket
 import com.velocitypowered.proxy.protocol.packet.ServerLoginPacket
 import icu.h2l.api.event.profile.LoginProfileReplaceEvent
@@ -36,8 +37,12 @@ import icu.h2l.api.log.info
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.manager.HyperZonePlayerManager
+import icu.h2l.login.util.ForwardingMode
+import icu.h2l.login.util.buildForwardingHandshakeAddress
 import icu.h2l.login.util.debugNetworkRewrite
+import icu.h2l.login.util.effectiveForwardingMode
 import icu.h2l.login.util.hasSemanticGameProfileDifference
+import icu.h2l.login.util.isModernForwarding
 import icu.h2l.login.util.resolveForwardedPlayerIp
 import icu.h2l.login.util.resolveRequestedForwardingVersionFromResponse
 import icu.h2l.login.vServer.limbo.LimboVServer
@@ -66,19 +71,50 @@ class LoginProfilePacketReplacer(
     private lateinit var hyperPlayer: HyperZonePlayer
     private lateinit var targetServerName: String
     private lateinit var config: VelocityConfiguration
+    private var forwardingMode: ForwardingMode = ForwardingMode.NONE
 
     /** 由事件监听器确认后的最终替换档案；仅在 initFields 成功（modified=true）后有效。 */
     private lateinit var replacedProfile: GameProfile
 
     private fun replaceMessage(msg: Any?): Any? {
         return when (msg) {
-            is ServerLoginPacket -> genServerLogin()
+            is HandshakePacket -> rewriteForwardingHandshake(msg)
+            is ServerLoginPacket -> {
+                val replaced = genServerLogin()
+                if (!isModernForwarding(forwardingMode)) retire()
+                replaced
+            }
             is LoginPluginResponsePacket -> {
-                retire()
-                genLoginPluginResponse(msg)
+                if (isModernForwarding(forwardingMode)) {
+                    retire()
+                    genLoginPluginResponse(msg)
+                } else {
+                    msg
+                }
             }
             else -> msg
         }
+    }
+
+    /**
+     * LEGACY / BUNGEEGUARD 模式的转发信息在 Handshake serverAddress 里；档案被替换后必须同步重算。
+     * 原地址格式：host\0ip\0uuid\0properties-json（BungeeGuard 会额外带 token property）。
+     */
+    private fun rewriteForwardingHandshake(msg: HandshakePacket): HandshakePacket {
+        if (forwardingMode != ForwardingMode.LEGACY && forwardingMode != ForwardingMode.BUNGEEGUARD) {
+            return msg
+        }
+        val existing = msg.serverAddress ?: return msg
+        val host = existing.substringBefore('\u0000').takeIf { it.isNotBlank() }
+            ?: player.virtualHost.map { it.hostString }.orElse("")
+        msg.serverAddress = buildForwardingHandshakeAddress(
+            mode = forwardingMode,
+            host = host,
+            playerIp = resolveForwardedPlayerIp(getPlayerRemoteAddressAsString()),
+            profile = replacedProfile,
+            forwardingSecret = config.forwardingSecret,
+        )
+        return msg
     }
 
     private fun retire() {
@@ -87,10 +123,9 @@ class LoginProfilePacketReplacer(
 
 
     private fun genLoginPluginResponse(msg: LoginPluginResponsePacket): LoginPluginResponsePacket {
-//        不判定 CTD兼容，理论上也不需要判断
-//        if (config.playerInfoForwardingMode != PlayerInfoForwarding.MODERN) {
-//            return msg
-//        }
+        if (!isModernForwarding(forwardingMode)) {
+            return msg
+        }
 
         val requestedForwardingVersion = resolveRequestedForwardingVersionFromResponse(msg.content())
         val forwardingData = PlayerDataForwarding.createForwardingData(
@@ -177,6 +212,7 @@ class LoginProfilePacketReplacer(
         targetServerName = serverInfo.name
         hyperPlayer = HyperZonePlayerManager.getByPlayer(player)
         config = HyperZoneLoginMain.getInstance().proxy.configuration as VelocityConfiguration
+        forwardingMode = effectiveForwardingMode(config, association.server)
 
         val initialProfile = resolveInitialForwardingProfile()
         val event = LoginProfileReplaceEvent(hyperPlayer, targetServerName, initialProfile)

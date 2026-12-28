@@ -36,6 +36,7 @@ import ua.nanit.limbo.connection.ClientChannelInitializer
 import ua.nanit.limbo.connection.ClientConnection
 import ua.nanit.limbo.connection.PacketHandler
 import ua.nanit.limbo.connection.PacketSnapshots
+import ua.nanit.limbo.server.data.InfoForwarding
 import ua.nanit.limbo.world.DimensionRegistry
 import java.net.SocketAddress
 import java.nio.file.Path
@@ -66,6 +67,12 @@ data class LimboConnectionSnapshot(
 class HyperZoneLimboServer(
     val root: Path,
 ) : LimboServer() {
+    /**
+     * 可选：由 HZL 按 Velocity 的 player-info-forwarding-mode 覆盖 settings.yml 的 infoForwarding 类型。
+     * 允许 LEGACY / BUNGEEGUARD 时内嵌等待服无需用户手工改 settings.yml。
+     */
+    var forwardingModeOverride: String? = null
+    var forwardingSecretForOverride: ByteArray? = null
     private lateinit var config: LimboConfig
     private lateinit var packetHandler: PacketHandler
     private lateinit var connections: Connections
@@ -94,6 +101,7 @@ class HyperZoneLimboServer(
             try {
                 config = LimboConfig(root)
                 config.load()
+                applyForwardingOverride(config)
 
                 Log.setLevel(config.debugLevel)
                 Log.info("Starting HyperZoneLimboServer...")
@@ -199,6 +207,28 @@ class HyperZoneLimboServer(
     }
 
     private fun configAddressOrNull(): SocketAddress? = if (::config.isInitialized) config.address else null
+
+    private fun applyForwardingOverride(config: LimboConfig) {
+        val raw = forwardingModeOverride?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val info = config.infoForwarding ?: return
+        val normalized = raw.uppercase().replace('-', '_')
+        when (normalized) {
+            "LEGACY" -> info.type = InfoForwarding.Type.LEGACY
+            "BUNGEEGUARD", "BUNGEE_GUARD" -> {
+                info.type = InfoForwarding.Type.BUNGEE_GUARD
+                val secret = forwardingSecretForOverride
+                if (secret != null && secret.isNotEmpty()) {
+                    info.tokens = listOf(String(secret, Charsets.UTF_8))
+                }
+            }
+            "MODERN" -> {
+                info.type = InfoForwarding.Type.MODERN
+                forwardingSecretForOverride?.let { info.secretKey = it }
+            }
+            "NONE" -> info.type = InfoForwarding.Type.NONE
+        }
+        Log.info("NanoLimbo infoForwarding type overridden by HZL: %s", info.type)
+    }
 
     private fun startBootstrap() {
         var transportType = config.transportType

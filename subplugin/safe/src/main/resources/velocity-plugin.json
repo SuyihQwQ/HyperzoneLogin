@@ -2,7 +2,7 @@
   "id": "hzl-safe",
   "name": "HyperZoneLogin - Safe",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false}],
   "main": "icu.h2l.login.safe.SafeBootstrap"
 }

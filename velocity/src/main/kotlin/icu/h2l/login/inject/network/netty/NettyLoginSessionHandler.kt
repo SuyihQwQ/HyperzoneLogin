@@ -192,6 +192,12 @@ class NettyLoginSessionHandler(
     private fun handleServerLogin(ctx: ChannelHandlerContext, packet: ServerLoginPacket) {
         aState(0)
         cState = 1
+        // 允许加入的客户端协议版本：Velocity 声明的完整支持范围（MINIMUM_VERSION..MAXIMUM_VERSION，当前为 1.7.2～26.4.1）。
+        // Velocity 的 InitialLoginSessionHandler 被本处理器绕过，因此必须在这里补上同样的版本闸门。
+        if (!ProtocolVersion.isSupported(mcConnection.protocolVersion)) {
+            inbound.disconnect(Component.translatable("multiplayer.disconnect.outdated_client"))
+            return
+        }
         debugOutPreTrace {
             "netty.handleServerLogin channel=${mcConnection.channel} username=${packet.username} holderUuid=${packet.holderUuid} protocol=${mcConnection.protocolVersion} sessionHandler=${mcConnection.activeSessionHandler?.javaClass?.name ?: "null"}"
         }

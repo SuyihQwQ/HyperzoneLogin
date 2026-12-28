@@ -2,7 +2,7 @@
   "id": "hzl-auth-offline",
   "name": "HyperZoneLogin - Auth Offline",
   "version": "${pluginVersion}",
-  "authors": ["ksqeib"],
+  "authors": ["SuyihQwQ"],
   "dependencies": [{"id":"hyperzonelogin","optional":false}],
   "main": "icu.h2l.login.auth.offline.AuthOfflineBootstrap"
 }
