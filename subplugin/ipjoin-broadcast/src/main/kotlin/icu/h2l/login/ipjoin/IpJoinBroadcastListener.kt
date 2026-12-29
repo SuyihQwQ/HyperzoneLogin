@@ -108,7 +108,9 @@ class IpJoinBroadcastListener(
         return when (hyperZonePlayer.authChannelId) {
             "offline" -> HyperZoneLoginMethod(HyperZoneLoginMethodKind.OFFLINE)
             "floodgate" -> HyperZoneLoginMethod(HyperZoneLoginMethodKind.FLOODGATE_INTERNATIONAL)
-            else -> null
+            else -> if (hyperZonePlayer.authChannelId.orEmpty().startsWith("nide8:")) {
+                HyperZoneLoginMethod(HyperZoneLoginMethodKind.NIDE8)
+            } else null
         }
     }
 

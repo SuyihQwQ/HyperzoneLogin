@@ -38,6 +38,10 @@ class ModulesConfig {
     @Comment("config.modules.auth-yggd")
     val authYggd: Boolean = true
 
+    // MC统一通行证（Nide8Auth / Yggdrasil 协议）认证
+    @Comment("config.modules.auth-nide8")
+    val authNide8: Boolean = true
+
     // 安全防护
     @Comment("config.modules.safe")
     val safe: Boolean = true

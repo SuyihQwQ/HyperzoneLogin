@@ -44,6 +44,7 @@
 "config.modules.auth-floodgate" = "Floodgate/Bedrock 可信渠道认证（需安装 floodgate；默认开启）"
 "config.modules.auth-offline" = "离线账号认证（/register /login /changepassword /email /totp 等；默认开启）"
 "config.modules.auth-yggd" = "Yggdrasil 在线验证（多 Entry 并发验证；默认开启）"
+"config.modules.auth-nide8" = "MC统一通行证（Nide8Auth，Yggdrasil 协议）验证；默认开启"
 "config.modules.safe" = "入口安全防护：限流、IP 冷却、同 IP 并发限制、用户名校验（默认开启）"
 "config.modules.profile-skin" = "皮肤提取、修复、缓存与注入（默认开启）"
 "config.modules.data-merge" = "MultiLogin / AuthMe 数据迁移（默认关闭；使用 /hzl-merge）"

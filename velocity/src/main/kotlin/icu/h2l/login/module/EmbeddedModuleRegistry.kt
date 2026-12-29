@@ -54,6 +54,13 @@ object EmbeddedModuleRegistry {
         implementationClassName = "icu.h2l.login.auth.online.main.YggdrasilSubModule",
     )
 
+    val authNide8 = EmbeddedModuleSpec(
+        configKey = "authNide8",
+        displayName = "Auth Nide8 Unified Pass",
+        externalPluginId = "hzl-auth-nide8",
+        implementationClassName = "icu.h2l.login.auth.nide8.main.Nide8SubModule",
+    )
+
     val safe = EmbeddedModuleSpec(
         configKey = "safe",
         displayName = "Safe",

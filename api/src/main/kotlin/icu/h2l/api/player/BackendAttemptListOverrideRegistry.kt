@@ -62,7 +62,7 @@ object BackendAttemptListOverrideRegistry {
     /** 按登录方式与渠道 ID 计算配置键（用于本次登录或注册时记录）。 */
     fun keyFor(method: HyperZoneLoginMethod?, channelId: String? = null): String? {
         val channel = channelId?.trim()?.lowercase().orEmpty()
-        if (channel.startsWith("yggdrasil:")) {
+        if (channel.startsWith("yggdrasil:") || channel.startsWith("nide8:")) {
             return channel
         }
         return when (method?.kind) {
@@ -70,7 +70,8 @@ object BackendAttemptListOverrideRegistry {
             HyperZoneLoginMethodKind.FLOODGATE_NETEASE -> "floodgate-netease"
             HyperZoneLoginMethodKind.OFFLINE -> "offline"
             HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL,
-            HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE -> channel.ifBlank { null }
+            HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE,
+            HyperZoneLoginMethodKind.NIDE8 -> channel.ifBlank { null }
             null -> channel.ifBlank { null }
         }
     }

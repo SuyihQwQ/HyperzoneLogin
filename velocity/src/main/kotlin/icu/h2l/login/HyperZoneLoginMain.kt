@@ -337,6 +337,7 @@ class HyperZoneLoginMain(
         registerEmbeddedModule(EmbeddedModuleRegistry.authFloodgate, coreConfig.modules.authFloodgate)
         registerEmbeddedModule(EmbeddedModuleRegistry.authOffline, coreConfig.modules.authOffline)
         registerEmbeddedModule(EmbeddedModuleRegistry.authYggd, coreConfig.modules.authYggd)
+        registerEmbeddedModule(EmbeddedModuleRegistry.authNide8, coreConfig.modules.authNide8)
         registerEmbeddedModule(EmbeddedModuleRegistry.safe, coreConfig.modules.safe)
         registerEmbeddedModule(EmbeddedModuleRegistry.profileSkin, coreConfig.modules.profileSkin)
         registerEmbeddedModule(EmbeddedModuleRegistry.dataMerge, coreConfig.modules.dataMerge)

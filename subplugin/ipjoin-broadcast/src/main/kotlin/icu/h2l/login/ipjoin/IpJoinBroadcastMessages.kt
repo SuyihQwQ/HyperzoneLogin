@@ -110,6 +110,9 @@ object IpJoinBroadcastMessages {
 
             HyperZoneLoginMethodKind.OFFLINE ->
                 render(recipient, "login-method-offline")
+
+            HyperZoneLoginMethodKind.NIDE8 ->
+                render(recipient, "login-method-nide8")
         }
     }
 

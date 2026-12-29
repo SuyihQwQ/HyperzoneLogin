@@ -1,0 +1,29 @@
+# Nide8ModuleConfig
+"config.nide8.debug" = "Debug logging for the auth-nide8 module"
+"config.nide8.link-groups" = "Multi-entry link groups: group name -> entry ID list. Entries in the same group with the same UUID are automatically bound to the same HZL profile."
+"config.nide8.first-batch-fallback" = "Fall back to the full concurrent batch when the first batch (DB-known entries) fails validation"
+"config.nide8.total-timeout" = "Total Nide8 verification timeout in milliseconds; should not exceed the core login dispatch timeout (default 12000ms)"
+# EntryConfig
+"config.entry.id" = "Entry ID (case-insensitive); used for internal identification"
+"config.entry.name" = "Alias used for display purposes"
+"config.entry.nide8" = "Authentication service configuration"
+"config.entry.nide8.url" = "hasJoined verification URL"
+"config.entry.nide8.server-id" = "MC Unified Pass 32-char server ID (auto-builds the hasJoined URL)"
+"config.entry.nide8.api-root" = "Optional API root override; blank uses https://auth.mc-user.com:233/<server-id>/"
+"config.entry.nide8.pass-uuid" = "Pass through Nide8 UUID"
+"config.entry.nide8.timeout" = "Verification request timeout (ms)"
+"config.entry.nide8.retry" = "Retry count"
+"config.entry.nide8.retry-delay" = "Retry request delay (ms)"
+"config.entry.nide8.proxy" = "Proxy settings"
+"config.entry.proxy.type" = """
+Proxy type
+DIRECT - direct connection or no proxy
+HTTP - proxy for high-level protocols (HTTP/FTP)
+SOCKS - SOCKS (V4 or V5) proxy"""
+"config.entry.proxy.hostname" = "Proxy server hostname"
+"config.entry.proxy.port" = "Proxy server port"
+"config.entry.proxy.username" = "Proxy authentication username; leave blank to disable auth"
+"config.entry.proxy.password" = "Proxy authentication password"
+"config.entry.backend-attempt-list" = "Backend attempt list override for this entry's login method"
+"config.entry.backend-attempt-list.enabled" = "Enable the backend attempt list override for this entry (false = use Velocity's native attempt list)"
+"config.entry.backend-attempt-list.servers" = "Attempt list for this entry's login method (ordered Velocity server names)"

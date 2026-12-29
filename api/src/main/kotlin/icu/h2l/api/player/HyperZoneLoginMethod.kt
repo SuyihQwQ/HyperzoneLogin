@@ -39,6 +39,9 @@ enum class HyperZoneLoginMethodKind {
 
     /** 离线账号认证。 */
     OFFLINE,
+
+    /** MC统一通行证（Nide8Auth，Yggdrasil 协议）认证。 */
+    NIDE8,
 }
 
 /**
