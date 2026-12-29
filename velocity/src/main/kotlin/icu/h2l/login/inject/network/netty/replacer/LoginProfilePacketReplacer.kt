@@ -27,6 +27,7 @@ import com.velocitypowered.api.util.GameProfile
 import com.velocitypowered.proxy.config.VelocityConfiguration
 import com.velocitypowered.proxy.connection.MinecraftConnection
 import com.velocitypowered.proxy.connection.PlayerDataForwarding
+import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.proxy.protocol.ProtocolUtils
 import com.velocitypowered.proxy.protocol.packet.HandshakePacket
 import com.velocitypowered.proxy.protocol.packet.LoginPluginResponsePacket
@@ -54,6 +55,29 @@ import io.netty.channel.ChannelPromise
 
 internal fun shouldRewriteLoginProfile(currentProfile: GameProfile, expectedProfile: GameProfile): Boolean {
     return hasSemanticGameProfileDifference(expectedProfile, currentProfile)
+}
+
+private const val FORGE_CLIENT_PROPERTY = "forgeClient"
+
+/**
+ * Velocity 的 LegacyForgeConnectionType#addGameProfileTokensIfRequired 只在传入 mode == LEGACY 时
+ * 给 GameProfile 加 forgeClient=true 属性。HZL 的 outpre 登录发生在目标服务器选定之前，只能按全局
+ * mode 调用；这里在目标服务器已确定后按 CTD per-server mode 再校正一次。
+ */
+internal fun adjustLegacyForgeClientToken(profile: GameProfile, required: Boolean): GameProfile {
+    val hasToken = profile.properties.any { it.name.equals(FORGE_CLIENT_PROPERTY, ignoreCase = true) }
+    if (hasToken == required) return profile
+    val properties = profile.properties.filterNot { it.name.equals(FORGE_CLIENT_PROPERTY, ignoreCase = true) }.toMutableList()
+    if (required) {
+        properties.add(GameProfile.Property(FORGE_CLIENT_PROPERTY, "true", ""))
+    }
+    return GameProfile(profile.id, profile.name, properties)
+}
+
+private fun isLegacyForgeConnection(player: Player): Boolean {
+    val connected = player as? ConnectedPlayer ?: return false
+    val connectionType = runCatching { connected.connection.type }.getOrNull() ?: return false
+    return connectionType.javaClass.name == "com.velocitypowered.proxy.connection.forge.legacy.LegacyForgeConnectionType"
 }
 
 /**
@@ -214,16 +238,19 @@ class LoginProfilePacketReplacer(
         config = HyperZoneLoginMain.getInstance().proxy.configuration as VelocityConfiguration
         forwardingMode = effectiveForwardingMode(config, association.server)
 
+        val legacyForgeTokenRequired = isLegacyForgeConnection(player) && forwardingMode == ForwardingMode.LEGACY
         val initialProfile = resolveInitialForwardingProfile()
         val event = LoginProfileReplaceEvent(hyperPlayer, targetServerName, initialProfile)
         HyperZoneLoginMain.getInstance().proxy.eventManager.fire(event).join()
 
-        if (!event.modified) {
+        val candidate = if (event.modified) event.profile else initialProfile
+        val adjustedProfile = adjustLegacyForgeClientToken(candidate, legacyForgeTokenRequired)
+        if (!event.modified && !hasSemanticGameProfileDifference(adjustedProfile, player.gameProfile)) {
             retire()
             return null
         }
 
-        replacedProfile = event.profile
+        replacedProfile = adjustedProfile
         info {
             "[LoginProfileReplace] 替换成功: server=$targetServerName name=${replacedProfile.name} uuid=${replacedProfile.id}"
         }

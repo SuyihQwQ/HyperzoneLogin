@@ -22,6 +22,7 @@
 package icu.h2l.login.util
 
 import com.velocitypowered.api.util.GameProfile
+import icu.h2l.login.inject.network.netty.replacer.adjustLegacyForgeClientToken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -85,6 +86,16 @@ class ForwardingModeSupportTest {
         assertTrue(address.contains("textures"))
         assertTrue(address.contains("texture-value"))
         assertTrue(address.contains("signature"))
+    }
+
+    @Test
+    fun `legacy forge token is added for legacy mode and removed for non-legacy mode`() {
+        val profile = GameProfile(UUID.fromString("11111111-2222-3333-4444-555555555555"), "Steve", emptyList())
+        val withToken = adjustLegacyForgeClientToken(profile, true)
+        assertTrue(withToken.properties.any { it.name == "forgeClient" && it.value == "true" })
+        val withoutToken = adjustLegacyForgeClientToken(withToken, false)
+        assertFalse(withoutToken.properties.any { it.name == "forgeClient" })
+        assertTrue(withoutToken.properties.isEmpty())
     }
 
     @Test
