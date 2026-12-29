@@ -290,7 +290,7 @@ class LoginManagerTest {
     }
 
     @Test
-    fun `attach reuses existing identity without name consistency check`() {
+    fun `attach syncs existing identity name when channel name changed`() {
         val eventManager = mockk<EventManager>()
         val proxyServer = mockk<ProxyServer>()
         val userService = mockk<HyperZoneUserService>()
@@ -317,6 +317,7 @@ class LoginManagerTest {
         every {
             userService.findInGameProfileByUuid(existing.uuid)
         } returns existing
+        every { userService.updateInGameProfileName(existing.id, "NewName") } returns existing.copy(name = "NewName")
         every { userService.attachUser(hyperPlayer, userUUID) } returns attachedUser
 
         val manager = LoginManager(proxyServer, userService, timeoutMillis = 400)
@@ -326,6 +327,7 @@ class LoginManagerTest {
 
         assertEquals(userUUID, result?.id)
         verify(exactly = 0) { userService.createInGameProfile(any(), any()) }
+        verify(exactly = 1) { userService.updateInGameProfileName(existing.id, "NewName") }
         verify(exactly = 1) { userService.attachUser(hyperPlayer, userUUID) }
     }
 

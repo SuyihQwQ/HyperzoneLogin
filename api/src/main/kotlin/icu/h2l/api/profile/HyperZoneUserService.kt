@@ -161,6 +161,17 @@ interface HyperZoneUserService {
     }
 
     /**
+     * 更新一条已存在 InGameProfile 的显示名（不修改 UUID）。
+     *
+     * 用于渠道用户名改名后同步已有档案的身份名称；新名称若已属于其他 User，
+     * 必须抛出 [InGameProfileConflictException]（不允许静默跨账号占用）。
+     * 默认不支持；由核心实现。
+     */
+    fun updateInGameProfileName(inGameProfileId: UUID, newName: String): InGameProfile {
+        throw UnsupportedOperationException("HyperZoneUserService.updateInGameProfileName is not supported")
+    }
+
+    /**
      * 按游戏内 UUID 查找一条已存在的记录。
      *
      * 该接口只接受明确 UUID，不接受候选对象，也不负责生成默认 UUID。

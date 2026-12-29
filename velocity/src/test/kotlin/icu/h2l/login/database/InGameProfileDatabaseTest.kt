@@ -333,6 +333,38 @@ class InGameProfileDatabaseTest {
         }
     }
 
+    @Test
+    fun `update in game profile name syncs name and name lower while keeping uuid`() {
+        withDatabase { context ->
+            val gameUuid = UUID.randomUUID()
+            val user = context.service.createUser("Alice", gameUuid)
+            val active = context.service.getActiveInGameProfile(user.id)!!
+
+            val renamed = context.service.updateInGameProfileName(active.id, "AliceNew")
+
+            assertEquals("AliceNew", renamed.name)
+            assertEquals(gameUuid, renamed.uuid)
+            assertEquals(active.id, renamed.id)
+            assertEquals(user.id, context.service.getUserByName("alicenew")?.id)
+            assertNull(context.service.getUserByName("Alice"))
+            assertEquals("AliceNew", context.service.getActiveInGameProfile(user.id)!!.name)
+        }
+    }
+
+    @Test
+    fun `update in game profile name rejects a name owned by another user`() {
+        withDatabase { context ->
+            val user = context.service.createUser("Alice", UUID.randomUUID())
+            context.service.createUser("Bob", UUID.randomUUID())
+            val active = context.service.getActiveInGameProfile(user.id)!!
+
+            assertThrows(InGameProfileConflictException::class.java) {
+                context.service.updateInGameProfileName(active.id, "Bob")
+            }
+            assertEquals("Alice", context.service.getActiveInGameProfile(user.id)!!.name)
+        }
+    }
+
     private fun withDatabase(
         block: (TestContext) -> Unit,
     ) {

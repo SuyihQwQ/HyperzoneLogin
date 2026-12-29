@@ -365,6 +365,27 @@ class VelocityHyperZoneUserService(
         return inGameProfileDatabaseHelper.findByUuid(uuid)
     }
 
+    override fun updateInGameProfileName(inGameProfileId: UUID, newName: String): InGameProfile {
+        val existing = inGameProfileDatabaseHelper.getById(inGameProfileId)
+            ?: throw IllegalStateException("未找到游戏内身份记录: $inGameProfileId")
+        val trimmedName = newName.trim()
+        if (trimmedName.isEmpty()) {
+            throw IllegalStateException("游戏内名称不能为空")
+        }
+        if (existing.name == trimmedName) {
+            return existing
+        }
+        val nameOwner = inGameProfileDatabaseHelper.listByNameLower(trimmedName.lowercase(Locale.ROOT))
+            .firstOrNull { it.userUUID != existing.userUUID }
+        if (nameOwner != null) {
+            throw InGameProfileConflictException("名称 $trimmedName 已属于其他 User: ${nameOwner.userUUID}")
+        }
+        if (!inGameProfileDatabaseHelper.updateName(inGameProfileId, trimmedName)) {
+            throw IllegalStateException("更新游戏内身份名称失败: $inGameProfileId")
+        }
+        return existing.copy(name = trimmedName)
+    }
+
     override fun createInGameProfile(userUUID: UUID, candidate: InGameProfileCandidate): InGameProfile {
         userDatabaseHelper.getRow(userUUID)
             ?: throw IllegalStateException("未找到 User: $userUUID")

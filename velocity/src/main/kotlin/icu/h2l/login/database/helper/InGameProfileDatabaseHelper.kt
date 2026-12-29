@@ -40,8 +40,8 @@ import java.util.*
  * - 插入；
  * - 删除。
  *
- * 不提供 InGameProfile 的通用更新：`name` / `uuid` 一旦写入即视为不可变，
- * 登录流程按 UUID 命中后直接复用已有记录。渠道来源不属于本表。
+ * 不提供 InGameProfile 的通用 upsert：`uuid` 一旦写入即视为不可变，登录流程按 UUID 命中后直接复用已有记录；
+ * 但渠道用户名改名时可通过 [updateName] 显式同步 `name` / `name_lower`。渠道来源不属于本表。
  *
  * 不在这里做跨账号唯一性策略判断，也不提供隐式 upsert；
  * 冲突检查、活动身份选择与 create/reuse 分支由 [icu.h2l.login.profile.VelocityHyperZoneUserService] 显式完成。
@@ -87,6 +87,23 @@ class InGameProfileDatabaseHelper(
                 .limit(1)
                 .map(::toRecord)
                 .firstOrNull()
+        }
+    }
+
+    /**
+     * 显式更新 InGameProfile 的显示名（name + name_lower）。
+     *
+     * 仅做单表写；名称是否属于其他 User 的冲突判断由调用方（VelocityHyperZoneUserService）负责。
+     * UUID 不随名称变化，原记录 id 保持不变。
+     */
+    fun updateName(id: UUID, newName: String): Boolean {
+        val normalizedName = newName.trim()
+        val normalizedLower = normalizedName.lowercase(Locale.ROOT)
+        return manager.executeTransaction {
+            table.update({ table.id eq id }) {
+                it[name] = normalizedName
+                it[nameLower] = normalizedLower
+            } > 0
         }
     }
 

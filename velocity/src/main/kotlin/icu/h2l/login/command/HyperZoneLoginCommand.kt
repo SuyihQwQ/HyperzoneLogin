@@ -465,6 +465,7 @@ class HyperZoneLoginCommand(
             HyperZoneMessagePlaceholder.text("scanned", result.scanned),
             HyperZoneMessagePlaceholder.text("added", result.added),
             HyperZoneMessagePlaceholder.text("existing", result.existing),
+            HyperZoneMessagePlaceholder.text("renamed", result.renamed),
             HyperZoneMessagePlaceholder.text("conflicts", result.conflicts.size),
         )
         result.conflicts.forEach { conflict ->

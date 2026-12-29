@@ -108,7 +108,7 @@ no-user = "<red>No HZL profile is attached right now, so sync cannot run.</red>"
 invalid-id = "<red>Invalid userUUID: <user_uuid></red>"
 not-found = "<red>Sync failed: user <user_uuid> was not found.</red>"
 failed = "<red>Sync failed: <reason></red>"
-result = "<green>Sync complete: profile <white><user_uuid></white><green>, scanned <white><scanned></white><green>, added <white><added></white><green>, existing <white><existing></white><green>, conflicts <white><conflicts></white><green>.</green>"
+result = "<green>Sync complete: profile <white><user_uuid></white><green>, scanned <white><scanned></white><green>, added <white><added></white><green>, existing <white><existing></white><green>, renamed <white><renamed></white><green>, conflicts <white><conflicts></white><green>.</green>"
 conflict = "<red>Conflict: channel <channel>, name <name>, UUID <uuid>, reason: <reason></red>"
 
 [player]

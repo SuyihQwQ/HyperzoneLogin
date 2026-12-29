@@ -208,6 +208,11 @@ class LoginManager(
                 warn {
                     "游戏内 UUID $uuid 已属于其他 User: ${existing.userUUID}，当前登录 User=$userUUID，跳过 InGameProfile 写入"
                 }
+                return
+            }
+            // 渠道姓名变更：同一 UUID 的已有身份跟随最新渠道用户名同步（敏感冲突抛给上层提示）。
+            if (existing.name != name) {
+                userService.updateInGameProfileName(existing.id, name)
             }
             return
         }

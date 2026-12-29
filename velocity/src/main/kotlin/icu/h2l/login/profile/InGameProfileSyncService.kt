@@ -47,6 +47,7 @@ class InGameProfileSyncService(
         val added: Int,
         val existing: Int,
         val conflicts: List<Conflict>,
+        val renamed: Int = 0,
     )
 
     fun addMissingInGameProfiles(userUUID: UUID): Result {
@@ -66,6 +67,7 @@ class InGameProfileSyncService(
 
         var added = 0
         var existing = 0
+        var renamed = 0
         val conflicts = mutableListOf<Conflict>()
 
         candidates.forEach { (candidate, uuid) ->
@@ -73,7 +75,13 @@ class InGameProfileSyncService(
                 val current = userService.findInGameProfileByUuid(uuid)
                 if (current != null) {
                     if (current.userUUID == userUUID) {
-                        existing++
+                        val candidateName = candidate.name.trim()
+                        if (current.name != candidateName) {
+                            userService.updateInGameProfileName(current.id, candidateName)
+                            renamed++
+                        } else {
+                            existing++
+                        }
                     } else {
                         conflicts += Conflict(
                             candidate,
@@ -95,6 +103,7 @@ class InGameProfileSyncService(
             scanned = candidates.size,
             added = added,
             existing = existing,
+            renamed = renamed,
             conflicts = conflicts,
         )
     }

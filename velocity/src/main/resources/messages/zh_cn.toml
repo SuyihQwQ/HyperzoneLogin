@@ -108,7 +108,7 @@ no-user = "<red>当前没有已 attach 的 HZL 档案，无法同步。</red>"
 invalid-id = "<red>userUUID 格式无效：<user_uuid></red>"
 not-found = "<red>同步失败：未找到 User <user_uuid></red>"
 failed = "<red>同步失败：<reason></red>"
-result = "<green>同步完成：User <white><user_uuid></white><green>，扫描 <white><scanned></white><green> 条，新增 <white><added></white><green> 条，已存在 <white><existing></white><green> 条，冲突 <white><conflicts></white><green> 条。</green>"
+result = "<green>同步完成：User <white><user_uuid></white><green>，扫描 <white><scanned></white><green> 条，新增 <white><added></white><green> 条，已存在 <white><existing></white><green> 条，已更名 <white><renamed></white><green> 条，冲突 <white><conflicts></white><green> 条。</green>"
 conflict = "<red>冲突：渠道 <channel>，名称 <name>，UUID <uuid>，原因：<reason></red>"
 
 [player]
