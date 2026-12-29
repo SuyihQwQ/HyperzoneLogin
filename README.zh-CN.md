@@ -65,6 +65,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 - [`profile-skin/README.md`](./subplugin/profile-skin/README.md)
 - [`ipjoin-broadcast/README.md`](./subplugin/ipjoin-broadcast/README.md)
 - [`floodgate-gn/README.md`](./subplugin/floodgate-gn/README.md)
+- [`backend-companion/README.md`](./backend-companion/README.md) — 可选 Paper 后端配合插件（晚到皮肤同步）
 
 ## 社区
 

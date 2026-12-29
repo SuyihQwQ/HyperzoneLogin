@@ -233,6 +233,7 @@ spotless {
             "subplugin/profile-skin/build.gradle.kts",
             "subplugin/safe/build.gradle.kts",
             "paper/build.gradle.kts",
+            "backend-companion/build.gradle.kts",
         )
         licenseHeader(kotlinLicenseHeader, kotlinGradleHeaderDelimiter)
     }
@@ -402,11 +403,20 @@ val buildMonolith = tasks.register("buildMonolith") {
     dependsOn(collectPluginJars)
 }
 
+val collectBackendCompanionJar = tasks.register<Sync>("collectBackendCompanionJar") {
+    group = "build"
+    description = "Collects the Paper backend companion plugin jar."
+    into(layout.buildDirectory.dir("HZL-backend-companion"))
+    dependsOn(project(":backend-companion").tasks.named("jar"))
+    from(project(":backend-companion").tasks.named("jar", Jar::class).flatMap { it.archiveFile })
+}
+
 val buildAllDistributions = tasks.register("buildAllDistributions") {
     group = "build"
     description = "Builds the all-in-one and split (incl. optional modules) distributions."
     dependsOn(collectPluginJars)
     dependsOn(collectSplitPluginJars)
+    dependsOn(collectBackendCompanionJar)
 }
 
 val buildCtdDistributions = tasks.register("buildCtdDistributions") {

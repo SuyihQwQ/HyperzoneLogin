@@ -86,6 +86,8 @@ class ProfileSkinUpdateBroadcaster(
                 "[ProfileSkinFlow] update proxy player properties failed: player=${hyperZonePlayer.logLabel}, reason=${throwable.message}"
             }
         }
+        // 同时通知当前后端的 hzl-backend-companion（若安装），刷新后端侧 PlayerProfile 的 textures。
+        ProfileSkinBackendSync.send(hyperZonePlayer, profile)
 
         val gameMode = PlayerGameModeTracker.gameModeFor(profile.id) ?: 0
         val recipients = runCatching { proxy.allPlayers.toList() }.getOrDefault(emptyList())
