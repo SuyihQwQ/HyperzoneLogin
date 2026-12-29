@@ -1,5 +1,4 @@
 name: hzl-backend-companion
 version: '${version}'
 main: icu.h2l.login.backend.companion.BackendCompanionPlugin
-api-version: '1.20'
 description: HyperZoneLogin backend companion - applies late skin updates sent by the proxy.

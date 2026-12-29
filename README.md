@@ -74,7 +74,7 @@ For module-specific details, see the READMEs inside:
 - [`profile-skin`](./subplugin/profile-skin/README.md)
 - [`ipjoin-broadcast`](./subplugin/ipjoin-broadcast/README.md)
 - [`floodgate-gn`](./subplugin/floodgate-gn/README.md)
-- [`backend-companion`](./backend-companion/README.md) — optional Paper backend plugin for late skin sync
+- [`backend-companion`](./backend-companion/README.md) — optional Bukkit backend plugin for late skin sync
 
 ## Community
 

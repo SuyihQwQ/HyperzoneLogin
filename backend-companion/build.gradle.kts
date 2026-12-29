@@ -30,7 +30,8 @@ java {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.4.build.+")
+    // 仅使用标准 Bukkit API（org.bukkit.*）；编译时用 Spigot API，运行时兼容 Spigot/Paper 1.8+。
+    compileOnly("org.spigotmc:spigot-api:1.20.1-R0.1-SNAPSHOT")
 }
 
 base {
@@ -38,7 +39,8 @@ base {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.release.set(25)
+    // 老版本服务端可能运行 Java 8/17；插件只用标准 Bukkit API 与反射，编译目标压到 Java 8。
+    options.release.set(8)
 }
 
 tasks.processResources {
