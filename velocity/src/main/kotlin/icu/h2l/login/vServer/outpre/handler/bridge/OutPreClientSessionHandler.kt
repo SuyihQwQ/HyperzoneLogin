@@ -48,6 +48,7 @@ import com.velocitypowered.proxy.protocol.util.PluginMessageUtil
 import icu.h2l.login.compat.VelocityConfigSwitchCompatibilityProvider
 import icu.h2l.login.inject.network.NettyReflectionHelper.reflectedTeardown
 import icu.h2l.login.manager.HyperChatCommandManagerImpl
+import icu.h2l.login.reflect.VelocityInternalAccess
 import icu.h2l.login.vServer.outpre.OutPreBackendBridge
 import io.netty.buffer.ByteBuf
 import io.netty.buffer.Unpooled
@@ -131,11 +132,12 @@ open class OutPreClientBridgeSessionHandlerLogic(
             }
             releaseRequested = true
             if (player.protocolVersion.lessThan(ProtocolVersion.MINECRAFT_1_20_2)) {
-//                player.connection.setActiveSessionHandler(
-//                    StateRegistry.PLAY,
-//                    NettyReflectionHelper.createInitialConnectSessionHandler(player, server)
-//                )
-                player.connection.state= StateRegistry.PLAY
+                // <1.20.2 没有 LoginAcknowledged，桥接释放时必须把 handler 切回 Velocity 的 InitialConnectSessionHandler，
+                // 否则旧的 OutPreClientBridgeSessionHandler 会持续占用 channel pipeline，无法正常进入目标服。
+                player.connection.setActiveSessionHandler(
+                    StateRegistry.PLAY,
+                    VelocityInternalAccess.createInitialConnectSessionHandler(player, server)
+                )
                 onReleased()
                 return@execute
             }

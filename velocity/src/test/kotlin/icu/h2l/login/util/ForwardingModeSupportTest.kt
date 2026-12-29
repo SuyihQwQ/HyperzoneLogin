@@ -72,6 +72,22 @@ class ForwardingModeSupportTest {
     }
 
     @Test
+    fun `legacy forwarding address includes skin texture properties`() {
+        val textures = GameProfile.Property("textures", "texture-value", "signature")
+        val profile = GameProfile(UUID.fromString("11111111-2222-3333-4444-555555555555"), "Steve", listOf(textures))
+        val address = buildForwardingHandshakeAddress(
+            ForwardingMode.LEGACY,
+            "play.example.com",
+            "1.2.3.4",
+            profile,
+            "secret".toByteArray(),
+        )
+        assertTrue(address.contains("textures"))
+        assertTrue(address.contains("texture-value"))
+        assertTrue(address.contains("signature"))
+    }
+
+    @Test
     fun `bungee guard address adds token property and modern leaves host unchanged`() {
         val profile = GameProfile(UUID.fromString("11111111-2222-3333-4444-555555555555"), "Steve", emptyList())
         val address = buildForwardingHandshakeAddress(
