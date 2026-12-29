@@ -447,7 +447,7 @@ class Nide8CredentialService(
         if (id.equals("mojang", ignoreCase = true)) {
             return true
         }
-        val url = entryConfig?.nide8?.url.orEmpty()
+        val url = entryConfig?.nide8?.resolvedUrl.orEmpty()
         val host = HOST_PATTERN.find(url)?.groupValues?.getOrNull(1) ?: return false
         return host.equals("sessionserver.mojang.com", ignoreCase = true) ||
             host.endsWith(".mojang.com", ignoreCase = true)

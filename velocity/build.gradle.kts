@@ -55,6 +55,7 @@ val embeddedModuleProjects = listOf(
     project(":subplugin:auth-floodgate"),
     project(":subplugin:auth-offline"),
     project(":subplugin:auth-yggd"),
+    project(":subplugin:auth-nide8"),
     project(":subplugin:data-merge"),
     project(":subplugin:safe"),
     project(":subplugin:profile-skin"),

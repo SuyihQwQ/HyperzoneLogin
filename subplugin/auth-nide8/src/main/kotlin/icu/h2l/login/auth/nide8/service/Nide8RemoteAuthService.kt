@@ -222,7 +222,7 @@ class Nide8RemoteAuthService(
             val retry = entryConfig.nide8.retry.coerceAtLeast(0)
             val retryDelayMs = entryConfig.nide8.retryDelay.coerceAtLeast(0).toLong()
             val authServerConfig = AuthServerConfig(
-                url = entryConfig.nide8.url,
+                url = entryConfig.nide8.resolvedUrl,
                 name = entryConfig.name,
                 connectTimeout = Duration.ofMillis(timeoutMs.coerceAtMost(ENTRY_CONNECT_TIMEOUT_MILLIS)),
                 readTimeout = Duration.ofMillis(timeoutMs),

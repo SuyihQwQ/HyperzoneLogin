@@ -7,7 +7,6 @@
 "config.entry.id" = "Entry ID (case-insensitive); used for internal identification"
 "config.entry.name" = "Alias used for display purposes"
 "config.entry.nide8" = "Authentication service configuration"
-"config.entry.nide8.url" = "hasJoined verification URL"
 "config.entry.nide8.server-id" = "MC Unified Pass 32-char server ID (auto-builds the hasJoined URL)"
 "config.entry.nide8.api-root" = "Optional API root override; blank uses https://auth.mc-user.com:233/<server-id>/"
 "config.entry.nide8.pass-uuid" = "Pass through Nide8 UUID"

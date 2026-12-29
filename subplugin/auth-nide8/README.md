@@ -21,7 +21,7 @@ name = "MC统一通行证"
 [nide8]
 server-id = "0123456789abcdef0123456789abcdef"  # 32 位 Nide8Auth server id
 # api-root = ""                                  # 可选，留空使用 https://auth.mc-user.com:233/<server-id>/
-pass-uuid = true
+pass-nide8-uuid-to-profile-resolve = true
 timeout = 10000
 retry = 0
 retry-delay = 0
@@ -34,7 +34,7 @@ retry-delay = 0
 ```
 
 如果该服务不是官方 `auth.mc-user.com:233`，可用 `api-root` 覆盖（不需要写 `sessionserver/...` 后缀）。
-也可直接不使用 `server-id`，手工填写完整 `nide8.url`。
+`hasJoined` URL 由模块内部自动生成，不再在配置文件中暴露 `url` 字段。
 
 ## 登录方式
 

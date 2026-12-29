@@ -21,16 +21,43 @@
 
 package icu.h2l.login.auth.nide8.manager
 
+import icu.h2l.login.auth.nide8.config.buildNide8HasJoinedUrl
+
+import icu.h2l.api.util.ConfigLoader
+import icu.h2l.login.auth.nide8.config.EntryConfig
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 class Nide8UrlTest {
+    @TempDir
+    lateinit var tempDir: Path
+
     @Test
     fun `builds default nide8 hasJoined url from server id`() {
         assertEquals(
             "https://auth.mc-user.com:233/0123456789abcdef0123456789abcdef/sessionserver/session/minecraft/hasJoined?username={username}&serverId={serverId}{ip}",
             buildNide8HasJoinedUrl("0123456789abcdef0123456789abcdef", ""),
         )
+    }
+
+    @Test
+    fun `generated nide8 entry config has server id but no url field`() {
+        ConfigLoader.loadConfig<EntryConfig>(
+            dataDirectory = tempDir,
+            fileName = "nide8.toml",
+            defaultProvider = { EntryConfig().apply { id = "nide8"; name = "MC统一通行证" } },
+            forceSaveHook = { _, _ -> true },
+        )
+
+        val text = Files.readString(tempDir.resolve("nide8.toml"))
+        assertTrue(text.contains("server-id"))
+        assertTrue(text.contains("api-root"))
+        assertFalse(text.contains("url ="))
     }
 
     @Test

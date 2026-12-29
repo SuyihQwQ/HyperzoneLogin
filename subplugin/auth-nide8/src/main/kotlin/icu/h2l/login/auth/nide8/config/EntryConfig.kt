@@ -56,10 +56,6 @@ class EntryConfig {
 
     @ConfigSerializable
     class Nide8AuthConfig {
-        // hasJoined 验证 URL（使用 server-id 时自动生成，无需手填）
-        @Comment("config.entry.nide8.url")
-        var url: String = ""
-
         // MC统一通行证服务器 ID（Nide8Auth 的 32 位 server id）
         @Comment("config.entry.nide8.server-id")
         var serverId: String = ""
@@ -67,6 +63,10 @@ class EntryConfig {
         // 可选：API Root 覆盖；留空时使用 https://auth.mc-user.com:233/<server-id>/
         @Comment("config.entry.nide8.api-root")
         var apiRoot: String = ""
+
+        /** 运行时计算得到，不写入配置文件。 */
+        val resolvedUrl: String
+            get() = buildNide8HasJoinedUrl(serverId, apiRoot)
 
         // UUID透传
         @Comment("config.entry.nide8.pass-uuid")

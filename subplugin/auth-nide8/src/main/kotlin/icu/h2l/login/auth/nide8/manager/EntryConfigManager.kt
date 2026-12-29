@@ -136,7 +136,6 @@ class EntryConfigManager(
             )
 
             val resolvedUrl = resolveNide8Url(config)
-            config.nide8.url = resolvedUrl
 
             // 验证配置有效性
             // 检查 ID 是否重复
@@ -147,7 +146,7 @@ class EntryConfigManager(
 
             if (resolvedUrl.isBlank()) {
                 error {
-                    "配置文件 ${path.fileName} 的 nide8Auth.url 为空，跳过加载。" +
+                    "配置文件 ${path.fileName} 的 nide8.server-id 为空或无效，跳过加载。" +
                         "当前读取路径: ${path.toAbsolutePath()}。" +
                         "请确认你修改的是插件数据目录下的 auth-nide8/*.toml，且不要放在 auth-nide8/example 中；" +
                         "src/main/resources/example 下的示例文件也不会在运行时直接加载。"
@@ -180,12 +179,18 @@ class EntryConfigManager(
 
     private fun resolveNide8Url(config: EntryConfig): String {
         val serverId = config.nide8.serverId.trim()
-        if (serverId.isEmpty()) return config.nide8.url.trim()
+        if (serverId.isEmpty()) {
+            error {
+                "配置文件 ${config.id} 的 nide8.server-id 为空，跳过加载。" +
+                    "请填写 Nide8Auth 使用的 32 位服务器 ID。"
+            }
+            return ""
+        }
         if (serverId.length != 32) {
             error { "配置的 MC统一通行证 server-id 必须是 32 位字符: ${config.id}" }
             return ""
         }
-        return buildNide8HasJoinedUrl(serverId, config.nide8.apiRoot)
+        return config.nide8.resolvedUrl
     }
 
     /**
@@ -291,14 +296,8 @@ class EntryConfigManager(
                     ?.toMutableList()) ?: base.backendAttemptList.servers
             }
             nide8 = EntryConfig.Nide8AuthConfig().apply {
-                val configuredUrl = (access.get("config.entry.nide8.url") as? String) ?: base.nide8.url
                 serverId = (access.get("config.entry.nide8.server-id") as? String) ?: base.nide8.serverId
                 apiRoot = (access.get("config.entry.nide8.api-root") as? String) ?: base.nide8.apiRoot
-                url = if (serverId.trim().isNotEmpty()) {
-                    buildNide8HasJoinedUrl(serverId.trim(), apiRoot)
-                } else {
-                    configuredUrl
-                }
                 passNide8UuidToProfileResolve =
                     (access.get("config.entry.nide8.pass-uuid") as? Boolean)
                         ?: base.nide8.passNide8UuidToProfileResolve
@@ -318,7 +317,3 @@ class EntryConfigManager(
 }
 
 
-internal fun buildNide8HasJoinedUrl(serverId: String, apiRoot: String): String {
-    val root = apiRoot.trim().trimEnd('/').ifBlank { "https://auth.mc-user.com:233/$serverId" }
-    return "$root/sessionserver/session/minecraft/hasJoined?username={username}&serverId={serverId}{ip}"
-}

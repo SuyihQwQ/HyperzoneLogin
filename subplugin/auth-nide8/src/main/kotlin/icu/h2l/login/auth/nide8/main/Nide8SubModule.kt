@@ -138,7 +138,7 @@ class Nide8SubModule : HyperSubModule {
 
     private fun isOfficialEntry(entryId: String, entry: icu.h2l.login.auth.nide8.config.EntryConfig): Boolean {
         if (entryId.equals("mojang", ignoreCase = true)) return true
-        val url = entry.nide8.url
+        val url = entry.nide8.resolvedUrl
         val host = Regex("^https?://([^/]+)").find(url)?.groupValues?.getOrNull(1) ?: return false
         return host.equals("sessionserver.mojang.com", ignoreCase = true) ||
             host.endsWith(".mojang.com", ignoreCase = true)

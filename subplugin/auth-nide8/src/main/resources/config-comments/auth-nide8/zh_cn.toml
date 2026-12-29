@@ -7,7 +7,6 @@
 "config.entry.id" = "入口ID（不区分大小写），用于内部识别"
 "config.entry.name" = "别称，用于内容显示"
 "config.entry.nide8" = "验证服务配置"
-"config.entry.nide8.url" = "hasJoined 验证 URL"
 "config.entry.nide8.server-id" = "MC统一通行证 32 位服务器 ID（填写后自动生成 hasJoined URL）"
 "config.entry.nide8.api-root" = "可选 API Root 覆盖；留空使用 https://auth.mc-user.com:233/<server-id>/"
 "config.entry.nide8.pass-uuid" = "UUID透传"
