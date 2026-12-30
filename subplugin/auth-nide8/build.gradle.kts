@@ -39,6 +39,7 @@ dependencies {
     testImplementation(platform(libs.junitBom))
     testImplementation(libs.junitJupiter)
     testImplementation(project(":api"))
+    testImplementation(project(":subplugin:auth-yggd"))
     testImplementation(libs.velocityApi)
     testImplementation(libs.nettyAll)
     testImplementation(libs.exposedCore)
