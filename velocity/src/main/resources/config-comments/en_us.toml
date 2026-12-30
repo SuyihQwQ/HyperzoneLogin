@@ -10,10 +10,11 @@
 # DatabaseSourceConfig
 "config.db.type" = """
 Database type
-Supported values: SQLITE, MYSQL, MARIADB"""
+Supported values: SQLITE, MYSQL, MARIADB, POSTGRESQL"""
 "config.db.sqlite" = "SQLite database configuration"
 "config.db.mysql" = "MySQL database configuration"
 "config.db.mariadb" = "MariaDB database configuration"
+"config.db.postgresql" = "PostgreSQL database configuration"
 "config.db.table-prefix" = "Database table prefix"
 "config.db.pool" = "Connection pool configuration"
 "config.db.host" = "Host"

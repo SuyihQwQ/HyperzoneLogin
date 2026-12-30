@@ -10,10 +10,11 @@
 # DatabaseSourceConfig
 "config.db.type" = """
 数据库类型
-支持的值: SQLITE, MYSQL, MARIADB"""
+支持的值: SQLITE, MYSQL, MARIADB, POSTGRESQL"""
 "config.db.sqlite" = "SQLite 数据库配置"
 "config.db.mysql" = "MySQL 数据库配置"
 "config.db.mariadb" = "MariaDB 数据库配置"
+"config.db.postgresql" = "PostgreSQL 数据库配置"
 "config.db.table-prefix" = "数据库表前缀"
 "config.db.pool" = "连接池配置"
 "config.db.host" = "地址"

@@ -87,10 +87,16 @@ class DatabaseManager(
             // 连接测试
             connectionTestQuery = "SELECT 1"
             
-            // 其他配置
-            addDataSourceProperty("cachePrepStmts", "true")
-            addDataSourceProperty("prepStmtCacheSize", "250")
-            addDataSourceProperty("prepStmtCacheSqlLimit", "2048")
+            // MySQL/MariaDB 连接池优化参数；PostgreSQL/SQLite 不注入这些驱动专属属性。
+            val mySqlFamily = config.driverClassName.contains("mysql", ignoreCase = true) ||
+                config.driverClassName.contains("mariadb", ignoreCase = true) ||
+                config.jdbcUrl.startsWith("jdbc:mysql:", ignoreCase = true) ||
+                config.jdbcUrl.startsWith("jdbc:mariadb:", ignoreCase = true)
+            if (mySqlFamily) {
+                addDataSourceProperty("cachePrepStmts", "true")
+                addDataSourceProperty("prepStmtCacheSize", "250")
+                addDataSourceProperty("prepStmtCacheSqlLimit", "2048")
+            }
         }
 
         val thread = currentThread()

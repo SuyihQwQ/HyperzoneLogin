@@ -98,6 +98,40 @@ data class DatabaseConfig(
         )
         
         /**
+         * 创建 PostgreSQL 配置。
+         */
+        fun postgresql(
+            host: String,
+            port: Int = 5432,
+            database: String,
+            username: String,
+            password: String,
+            tablePrefix: String = "",
+            parameters: String = "sslmode=prefer",
+            driverClassName: String = "org.postgresql.Driver",
+            maximumPoolSize: Int = 10,
+            minimumIdle: Int = 2,
+            connectionTimeout: Long = 30000,
+            idleTimeout: Long = 600000,
+            maxLifetime: Long = 1800000
+        ): DatabaseConfig {
+            val query = parameters.trim().trimStart('?')
+            val jdbcUrl = "jdbc:postgresql://$host:$port/$database" + if (query.isEmpty()) "" else "?$query"
+            return DatabaseConfig(
+                jdbcUrl = jdbcUrl,
+                username = username,
+                password = password,
+                driverClassName = driverClassName,
+                tablePrefix = tablePrefix,
+                maximumPoolSize = maximumPoolSize,
+                minimumIdle = minimumIdle,
+                connectionTimeout = connectionTimeout,
+                idleTimeout = idleTimeout,
+                maxLifetime = maxLifetime
+            )
+        }
+
+        /**
          * 创建 SQLite 配置（推荐用于单机部署）
          * SQLite 使用单线程模式避免并发问题
          */

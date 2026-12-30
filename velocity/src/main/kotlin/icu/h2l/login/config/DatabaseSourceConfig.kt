@@ -27,7 +27,7 @@ import org.spongepowered.configurate.objectmapping.meta.Comment
 @ConfigSerializable
 class DatabaseSourceConfig {
 
-    // 数据库类型\n支持的值: SQLITE, MYSQL, MARIADB
+    // 数据库类型\n支持的值: SQLITE, MYSQL, MARIADB, POSTGRESQL
     @Comment("config.db.type")
     val type: String = "SQLITE"
 
@@ -42,6 +42,10 @@ class DatabaseSourceConfig {
     // MariaDB 数据库配置
     @Comment("config.db.mariadb")
     val mariadb: MariaDBConfig = MariaDBConfig()
+
+    // PostgreSQL 数据库配置
+    @Comment("config.db.postgresql")
+    val postgresql: PostgreSQLConfig = PostgreSQLConfig()
 
     // 数据库表前缀
     @Comment("config.db.table-prefix")
@@ -120,6 +124,37 @@ class DatabaseSourceConfig {
         val driverClassName: String = "org.mariadb.jdbc.Driver"
     }
 
+
+    @ConfigSerializable
+    class PostgreSQLConfig {
+        // 地址
+        @Comment("config.db.host")
+        val host: String = "localhost"
+
+        // 端口
+        @Comment("config.db.port")
+        val port: Int = 5432
+
+        // 库名
+        @Comment("config.db.database-name")
+        val database: String = "hyperzone_login"
+
+        // 用户名
+        @Comment("config.db.username")
+        val username: String = "postgres"
+
+        // 密码
+        @Comment("config.db.password")
+        val password: String = "password"
+
+        // 额外的连接参数
+        @Comment("config.db.parameters")
+        val parameters: String = "sslmode=prefer"
+
+        // JDBC 驱动类
+        @Comment("config.db.driver-class-name")
+        val driverClassName: String = "org.postgresql.Driver"
+    }
 
     @ConfigSerializable
     class PoolConfig {

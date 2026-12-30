@@ -168,11 +168,7 @@ class LegacySchemaMigrator(
 
             knownLegacyIndexNames(tableName).forEach { indexName ->
                 runCatching {
-                    val sql = if (isSqlite) {
-                        "DROP INDEX IF EXISTS ${quote(indexName)}"
-                    } else {
-                        "ALTER TABLE ${quote(tableName)} DROP INDEX ${quote(indexName)}"
-                    }
+                    val sql = legacyDropIndexSql(dialectName, tableName, indexName, quote)
                     transaction.exec(sql)
                 }
             }
@@ -188,11 +184,7 @@ class LegacySchemaMigrator(
             }
 
             indexNames.forEach { indexName ->
-                val sql = if (isSqlite) {
-                    "DROP INDEX IF EXISTS ${quote(indexName)}"
-                } else {
-                    "ALTER TABLE ${quote(tableName)} DROP INDEX ${quote(indexName)}"
-                }
+                val sql = legacyDropIndexSql(dialectName, tableName, indexName, quote)
                 transaction.exec(sql)
             }
 
@@ -277,5 +269,20 @@ class LegacySchemaMigrator(
             "created_at",
             "updated_at",
         )
+    }
+}
+
+
+internal fun legacyDropIndexSql(
+    dialectName: String,
+    tableName: String,
+    indexName: String,
+    quote: (String) -> String,
+): String {
+    val normalized = dialectName.lowercase(Locale.ROOT)
+    return if (normalized.contains("sqlite") || normalized.contains("postgres")) {
+        "DROP INDEX IF EXISTS ${quote(indexName)}"
+    } else {
+        "ALTER TABLE ${quote(tableName)} DROP INDEX ${quote(indexName)}"
     }
 }

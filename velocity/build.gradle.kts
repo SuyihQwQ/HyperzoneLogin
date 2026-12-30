@@ -97,6 +97,7 @@ dependencies {
     needPackageCompileOnly(libs.sqliteJdbc)
     needPackageCompileOnly(libs.mysql)
     needPackageCompileOnly(libs.mariadb)
+    needPackageCompileOnly(libs.postgresql)
     needPackageCompileOnly(libs.hikari)
 //    VC
     compileOnly(velocityApiDependency)

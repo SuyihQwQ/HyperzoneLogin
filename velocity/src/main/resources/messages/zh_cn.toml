@@ -125,6 +125,7 @@ verified-unbound = "<yellow>认证已通过，但当前游戏名或账号身份�
 ingame-profile-conflict = "<yellow>认证已通过，但本次登录身份与已有游戏档案冲突：<reason></yellow><newline/><gray>如果已有档案确实是你的：请在能登录该档案的账号上执行 </gray><white>/bindcode generate</white><gray> 获取绑定码，再回到这里输入 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定。</gray><newline/><gray>如果该渠道账号已经绑定了错误档案，请联系管理员处理。</gray>"
 profile-conflict-self = "<red>当前已有同一档案的玩家在线或正在进入游戏区，系统暂时阻止你进入游戏区。</red><newline/><gray>如果你其实卡在档案创建流程：名称冲突请先使用 </gray><white>/rename [新注册名]</white><gray>；改名后仍提示身份冲突时，请使用 </gray><white>/bindcode use [绑定码]</white><gray> 完成绑定；若认为这是误判，请稍后重试或联系管理员。</gray>"
 profile-conflict-other = "<yellow>检测到同一档案在另一个会话尝试登入，系统已阻止该会话进入游戏区。</yellow><gray>如果这不是你本人操作，请留意账号安全或联系管理员。</gray>"
+profile-conflict-kicked = "<yellow>你的档案已在另一个会话登录，当前连接已被新登录替换下线。</yellow>"
 plugin-conflict = "<red>登录失败：检测到插件冲突。请联系管理员处理。</red>"
 identity-changed-reconnect = "<yellow>档案身份已切换，需要重新连接后生效。正在为你断开连接，请重新进入服务器。</yellow>"
 

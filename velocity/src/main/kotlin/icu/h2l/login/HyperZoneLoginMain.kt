@@ -546,9 +546,26 @@ class HyperZoneLoginMain(
                     maxLifetime = coreConfig.database.pool.maxLifetime
                 )
             }
+            "POSTGRESQL", "POSTGRES" -> {
+                DatabaseConfig.postgresql(
+                    host = coreConfig.database.postgresql.host,
+                    port = coreConfig.database.postgresql.port,
+                    database = coreConfig.database.postgresql.database,
+                    username = coreConfig.database.postgresql.username,
+                    password = coreConfig.database.postgresql.password,
+                    tablePrefix = coreConfig.database.tablePrefix,
+                    parameters = coreConfig.database.postgresql.parameters,
+                    driverClassName = coreConfig.database.postgresql.driverClassName,
+                    maximumPoolSize = coreConfig.database.pool.maximumPoolSize,
+                    minimumIdle = coreConfig.database.pool.minimumIdle,
+                    connectionTimeout = coreConfig.database.pool.connectionTimeout,
+                    idleTimeout = coreConfig.database.pool.idleTimeout,
+                    maxLifetime = coreConfig.database.pool.maxLifetime
+                )
+            }
             "H2" -> {
                 throw IllegalArgumentException(
-                    "核心模块已不再支持 H2 数据库，请改用 SQLITE/MYSQL/MARIADB。若需要读取旧 H2 数据，请使用 data-merge 模块。"
+                    "核心模块已不再支持 H2 数据库，请改用 SQLITE/MYSQL/MARIADB/POSTGRESQL。若需要读取旧 H2 数据，请使用 data-merge 模块。"
                 )
             }
             else -> {

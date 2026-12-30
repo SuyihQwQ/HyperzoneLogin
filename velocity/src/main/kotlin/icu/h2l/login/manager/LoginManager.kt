@@ -46,6 +46,7 @@ import icu.h2l.login.listener.PlayerAreaLifecycleListener
 import icu.h2l.login.listener.WaitingAreaEntryHint
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.player.VelocityHyperZonePlayer
+import icu.h2l.login.util.DuplicateLoginPolicy
 import icu.h2l.login.util.debugOutPreTrace
 import io.netty.channel.Channel
 import java.util.UUID
@@ -277,36 +278,57 @@ class LoginManager(
         val main = HyperZoneLoginMain.getInstance()
         val attachedUserId = userService.getAttachedUser(hyperPlayer)?.id ?: return
 
+        val duplicateLoginPolicy = DuplicateLoginPolicy.fromConfiguration(main.proxy.configuration)
         val transitionOwner = readyTransitionOwners.putIfAbsent(attachedUserId, hyperPlayer)
-        if (transitionOwner != null && transitionOwner !== hyperPlayer) {
-            notifyUserConflict(hyperPlayer, listOf(transitionOwner))
-            return
-        }
+        val transitionConflict = transitionOwner?.takeIf { it !== hyperPlayer }
 
         try {
-            val conflictingPlayers = server.allPlayers.asSequence()
+            val sameUserOnline = server.allPlayers.asSequence()
                 .mapNotNull { onlinePlayer ->
                     val otherHyperPlayer = HyperZonePlayerManager.getByPlayerOrNull(onlinePlayer) ?: return@mapNotNull null
                     if (otherHyperPlayer === hyperPlayer) {
                         return@mapNotNull null
                     }
-
                     if (userService.getAttachedUser(otherHyperPlayer)?.id != attachedUserId) {
                         return@mapNotNull null
                     }
-
-                    val isStillInWaitingArea = main.serverAdapter?.isPlayerInWaitingArea(onlinePlayer) == true
-                    if (isStillInWaitingArea && !notifiedReadyPlayers.contains(otherHyperPlayer)) {
-                        return@mapNotNull null
-                    }
-
                     otherHyperPlayer
                 }
                 .toList()
 
+            val onlineConflicts = if (duplicateLoginPolicy.kickExisting) {
+                // 顶号开启时，同一 HZL User（含绑定的其他渠道账号）的所有在线会话都视为冲突目标；
+                // 不再区分“仍在等待区准备中”的会话，避免绑定的账号占用时无法被顶号。
+                sameUserOnline
+            } else {
+                sameUserOnline.filter { otherHyperPlayer ->
+                    val onlinePlayer = otherHyperPlayer.getProxyPlayerOrNull() ?: return@filter false
+                    val isStillInWaitingArea = main.serverAdapter?.isPlayerInWaitingArea(onlinePlayer) == true
+                    !isStillInWaitingArea || notifiedReadyPlayers.contains(otherHyperPlayer)
+                }
+            }
+
+            val conflictingPlayers = buildList {
+                transitionConflict?.let(::add)
+                onlineConflicts.forEach { other ->
+                    if (none { it === other }) add(other)
+                }
+            }
+
             if (conflictingPlayers.isNotEmpty()) {
-                notifyUserConflict(hyperPlayer, conflictingPlayers)
-                return
+                if (!tryKickConflictingSessions(hyperPlayer, conflictingPlayers, duplicateLoginPolicy)) {
+                    notifyUserConflict(hyperPlayer, conflictingPlayers)
+                    return
+                }
+                // 若之前的放行占用者正好是本次被顶掉的会话，则接管占用权。
+                if (transitionConflict != null) {
+                    readyTransitionOwners.remove(attachedUserId, transitionConflict)
+                    val currentOwner = readyTransitionOwners.putIfAbsent(attachedUserId, hyperPlayer)
+                    if (currentOwner != null && currentOwner !== hyperPlayer) {
+                        notifyUserConflict(hyperPlayer, listOf(currentOwner))
+                        return
+                    }
+                }
             }
 
             lastReadyConflictPlayerIds.remove(hyperPlayer)
@@ -325,6 +347,48 @@ class LoginManager(
         } finally {
             readyTransitionOwners.remove(attachedUserId, hyperPlayer)
         }
+    }
+
+    /**
+     * 按 Velocity / Velocity-CTD 的重复登录策略尝试顶掉旧会话。
+     *
+     * @return true 表示旧会话已按策略踢出，调用方可以继续放行新会话；
+     *         false 表示策略不允许顶号（未开启或 check-ip 不匹配），应继续拦截新会话。
+     */
+    private fun tryKickConflictingSessions(
+        hyperPlayer: VelocityHyperZonePlayer,
+        conflictingPlayers: List<VelocityHyperZonePlayer>,
+        policy: DuplicateLoginPolicy,
+    ): Boolean {
+        if (!policy.kickExisting) {
+            return false
+        }
+        val newIp = remoteAddressKey(hyperPlayer)
+        val existingIps = conflictingPlayers.map(::remoteAddressKey)
+        if (!policy.canKickExisting(newIp, existingIps)) {
+            return false
+        }
+
+        val messageService = HyperZoneLoginMain.getInstance().messageService
+        conflictingPlayers.forEach { conflicting ->
+            if (conflicting === hyperPlayer) {
+                return@forEach
+            }
+            val proxyPlayer = conflicting.getProxyPlayerOrNull() ?: return@forEach
+            if (!proxyPlayer.isActive) {
+                return@forEach
+            }
+            val reason = messageService.render(conflicting, MessageKeys.Player.PROFILE_CONFLICT_KICKED)
+            proxyPlayer.disconnect(reason)
+        }
+        return true
+    }
+
+    private fun remoteAddressKey(player: VelocityHyperZonePlayer): String? {
+        val proxyPlayer = player.getProxyPlayerOrNull() ?: return null
+        val remoteAddress = runCatching { proxyPlayer.remoteAddress }.getOrNull() ?: return null
+        val host = remoteAddress.address?.hostAddress ?: remoteAddress.hostString
+        return host.substringBefore('%')
     }
 
     private fun notifyUserConflict(player: VelocityHyperZonePlayer, conflictingPlayers: List<VelocityHyperZonePlayer>) {

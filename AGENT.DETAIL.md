@@ -63,7 +63,7 @@
 2. `registerApiLogger()`；`StartConfigLoader.load(dataDir)` 读 `start.toml`（`language`、`ready`）；`ready != true` 直接 return。
 3. 用 `start.toml.language` 绑 `ConfigCommentI18nService`；`loadCoreConfig()` 读 `core.toml` → `CoreConfig`；用 `messages.defaultLocale` 重绑注释翻译；`HZLConfigRegistry.register("core", coreConfigAccess)`。
 4. `CredentialChannelRegistryImpl`；`MessageService.load(coreConfig.messages)`（复制内置 `messages/{en_us,zh_cn}.toml`，扫描 `messages/**` 合并）；绑 `HyperZoneMessageServiceProvider`。
-5. `connectDatabase()`：SQLITE（Hikari 单连接 + WAL）/MYSQL/MARIADB；H2 直接抛错；未知类型回退 SQLite。`DatabaseManager.connect()`。
+5. `connectDatabase()`：SQLITE（Hikari 单连接 + WAL）/MYSQL/MARIADB/POSTGRESQL；H2 直接抛错；未知类型回退 SQLite。`DatabaseManager.connect()`。
 6. `LegacySchemaMigrator.migrateStructure()` → `createBaseTables()`（`hzl_user` 再 `in_game_profile`+`binding_code`）→ 构造 helper → `migrateLegacyUserData()` → `dropLegacyUserColumns()` → `BindingCodeDatabaseHelper`。
 7. 构造 `VelocityHyperZoneUserService`（绑 `HyperZoneUserServiceProvider`）→ `InGameProfileSyncService` → `LoginManager`（绑 `HyperZoneCredentialFlowProvider`）→ `BackendRuntimeProfileCompensator` → `UserBindingCodeService`（绑 `CredentialChannelRegistryProvider`）。
 8. 选等待区适配器：`normalizeVServerMode`：空/`auto`/`limbo` → 警告回退 `backend`；`outpre` 且地址有效 → `OutPreVServerAuth.init()`（注册虚拟 server `authLabel`，默认 `outpre-auth`）；`backend` 且 `fallbackAuthServer` 非空 → `BackendAuthHoldListener`；否则报错。
@@ -125,7 +125,7 @@
 
 - `attachInGameProfileIfNeeded(player, userUUID)`：取当前 channel 凭证；`name = credential.getRegistrationName()?.trim()`（空则跳过）；`uuid = credential.getSuggestedGameUuid() ?: userService.defaultGameUuid(name)`；`findInGameProfileByUuid(uuid)`：已存在且属于当前 User 时，若 name 与渠道最新名不同则调用 `updateInGameProfileName(existing.id, name)`（name/name_lower 同步，uuid 不变；名称冲突抛 `InGameProfileConflictException`），属于其他 User 仅告警跳过；不存在才 `createInGameProfile(userUUID, InGameProfileCandidate(channel=credential.channelId, name, uuid))`。
 - `userService.attachUser(player, userUUID)`：查 User → `getActiveInGameProfile(user.id)` → `bindAttachedUser(user, activeIdentity)` → fire `UserAttachedEvent`（不 join）→ 返回 User。`attachUser` 只 attach User + 事件，不写 IGP（读取 IGP 仅用于缓存）。
-- `onUserAttached` → `tryLeaveWaiting`：要求 `hasAttachedUser()` 且 `getProxyPlayerOrNull()!=null`；`readyTransitionOwners` 保证同 User 仅一个会话迁移；扫描在线同 User 其他会话（仍在等待区且未通知过则忽略，否则 `PROFILE_CONFLICT_SELF/OTHER` 并中止）；`notifiedReadyPlayers.add` 去重；`markWaitingAreaLeavePending(VERIFIED)`；`serverAdapter.onVerified(player)`。
+- `onUserAttached` → `tryLeaveWaiting`：要求 `hasAttachedUser()` 且 `getProxyPlayerOrNull()!=null`；`readyTransitionOwners` 保证同 User 仅一个会话迁移；扫描在线同 User 其他会话（含绑定账号；`kick-existing-players` 开启时不再忽略等待区未通知会话，关闭时仍在等待区且未通知过则忽略）。`DuplicateLoginPolicy` 读取官方 `isOnlineModeKickExistingPlayers`/`isOnlineMode` 或 CTD `isKickExistingPlayers`/`isKickExistingPlayersCheckIp`：允许顶号时对冲突会话发送 `PROFILE_CONFLICT_KICKED` 并 `proxyPlayer.disconnect`（check-ip=true 时要求新会话 IP 与全部旧会话一致，否则拒绝新会话）；不允许顶号时发送 `PROFILE_CONFLICT_SELF/OTHER` 并中止。`notifiedReadyPlayers.add` 去重；`markWaitingAreaLeavePending(VERIFIED)`；`serverAdapter.onVerified(player)`。
 - `createUser(credential)`：要求凭证提供 `getRegistrationName()`；`remap.useHzlUuidAsDefaultIdentity=true`（默认）→ 初始 IGP UUID 恒为 `defaultGameUuid(name)`；false → `getSuggestedGameUuid() ?: defaultGameUuid(name)`。`createTrustedUser` 最多重试 3 次，失败回滚 user 行（⚠️ IGP 插入成功但 setActive 失败时只删 user，可能留孤儿 IGP）。`defaultGameUuid(name) = UUID.nameUUIDFromBytes("${remap.prefix}:$name")`（**大小写敏感**，默认前缀 `HyperZone`）。
 - `validateInGameProfileCandidate(userUUID?, candidate)`：空名→拒绝；UUID 已被任何 User 占用→拒绝（全局唯一）；`name_lower` 属于其他 User→拒绝（同 User 可同名不同 UUID）。`createInGameProfile` 冲突抛 `InGameProfileConflictException`，若 User 无 active 则设为新记录。`switchActiveInGameProfile` 只切指针（`/hzl user use` 负责更新玩家缓存）。
 
@@ -302,6 +302,7 @@
 - **合并**：`UserMergeHandler("profile-skin")` → `ProfileSkinBindingService.migrateUserBindings`（target 已有绑定则保留 target 并删 source 关联/清理孤儿缓存，否则移动绑定）。
 - **本轮修复**：`skin_cache`/`skin_profile` 拆单表 repository + `ProfileSkinBindingService` 编排；孤儿缓存启动清理（可复用来源缓存按 `cacheRetentionDays` 淘汰）+ 替换/解绑清理；`insert` 失败不绑定假 skinId；未签名纹理不落正式缓存（仅会话内 fallback）；MineSkin 默认 V2，支持 LEGACY_V1 请求/响应、URL→UPLOAD 重试；`onApply` 只读内存缓存；`self replay` 用 `loginSuccessIdentity`。
 - **脱离 GN 独立运行（2026-12-22 检查）**：无 GeyserNetease 编译/类/插件依赖；GN 仅通过可选 `hzl:client-type`（无则 loginMethod 保持凭证默认）与 `hzl:skin`（无则 `ProfileSkinReadinessRegistry` 无状态）协作；无 GN 时 `ClientTypeMarkerHandler`（已移至 `floodgate-gn` 的 `FloodgateGnClientHandler`）/`NetEaseSkinChannelHandler` 挂载但不触发，核心皮肤等待按普通 Floodgate 逻辑降级，认证/绑定/皮肤缓存/Floodgate 皮肤不受影响。vc-runtest（无 GN）启动通过。
+- **重复登录与 PostgreSQL（2026-12-30）**：新增 `util/DuplicateLoginPolicy`（官方 `isOnlineModeKickExistingPlayers` 且 online-mode、CTD `isKickExistingPlayers` + `isKickExistingPlayersCheckIp` 反射读取）；`LoginManager.tryLeaveWaiting` 按策略踢出同 HZL User 的旧会话（含绑定账号），旧会话断开文案 `player.profile-conflict-kicked`；关闭时保留原阻止逻辑。核心数据库新增 PostgreSQL：`libs.postgresql=42.7.5`、`DatabaseConfig.postgresql()`、`DatabaseSourceConfig.postgresql`、`HyperZoneLoginMain` `POSTGRESQL/POSTGRES` 分支、`LegacySchemaMigrator` PG `DROP INDEX IF EXISTS`（`legacyDropIndexSql`）、Hikari 仅 MySQL/MariaDB 注入 prepStmt 参数；新增测试 7 例，全量 423。
 - **auth-nide8 配置修正（2026-12-30）**：`Nide8AuthConfig` 不再序列化 `url`，只保留 `server-id`/`api-root` 并由 `resolvedUrl` 计算 hasJoined URL；`EntryConfigManager` 校验 32 位 server-id；`velocity/build.gradle.kts` 的 `embeddedModuleProjects` 加入 `:subplugin:auth-nide8`（保证 monolith 打包）；新增 `Nide8UrlTest` 生成配置不含 `url` 断言。
 - **auth-nide8 / MC统一通行证模块（2026-12-29）**：新增 `subplugin/auth-nide8` 独立模块（包 `icu.h2l.login.auth.nide8`，复制 auth-yggd 的 EntryTable/凭证/认证流程并改名）；新增 `HyperZoneLoginMethodKind.NIDE8`、`nide8:<entryId>` 渠道、`EmbeddedModuleRegistry.authNide8` + `ModulesConfig.authNide8`；`EntryConfig.Nide8AuthConfig` 增加 `server-id`（32 位）与 `api-root`，`EntryConfigManager.resolveNide8Url` 自动拼 `.../sessionserver/session/minecraft/hasJoined?username={username}&serverId={serverId}{ip}`；默认生成 `auth-nide8/nide8.toml`（name=MC统一通行证，server-id 需用户填）；`ipjoin-broadcast` 加 `login-method-nide8`；新增 `Nide8UrlTest` 2 例。
 - **CTD per-server legacy Forge token 校正（2026-12-29）**：`LoginProfilePacketReplacer` 在目标服务器确定后调用 `adjustLegacyForgeClientToken`，按 `effectiveForwardingMode`（CTD per-server 优先）在 LegacyForgeConnectionType 时添加/移除 `forgeClient=true` property（修复 `OutPreAuthSessionHandler.activated` 只能按全局 mode 调 `addGameProfileTokensIfRequired` 的角落）；`ForwardingModeSupportTest` 增加断言。
@@ -376,7 +377,7 @@
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `database.type` | `SQLITE` | `SQLITE`/`MYSQL`/`MARIADB`；`H2` 抛错；其他回退 SQLite |
+| `database.type` | `SQLITE` | `SQLITE`/`MYSQL`/`MARIADB`/`POSTGRESQL`；`H2` 抛错；其他回退 SQLite |
 | `database.sqlite.path` | `data/hyperzone_login.db` | 相对数据目录 |
 | `database.mysql/mariadb.*` | localhost:3306 / hyperzone_login / root / password / driver | 连接参数 |
 | `database.table-prefix` | `hz_` | 表名前缀 |

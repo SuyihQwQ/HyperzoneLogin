@@ -141,6 +141,7 @@ object MessageKeys {
         const val INGAME_PROFILE_CONFLICT = "player.ingame-profile-conflict"
         const val PROFILE_CONFLICT_SELF = "player.profile-conflict-self"
         const val PROFILE_CONFLICT_OTHER = "player.profile-conflict-other"
+        const val PROFILE_CONFLICT_KICKED = "player.profile-conflict-kicked"
         const val PLUGIN_CONFLICT = "player.plugin-conflict"
         const val IDENTITY_CHANGED_RECONNECT = "player.identity-changed-reconnect"
     }
