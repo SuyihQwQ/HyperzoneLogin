@@ -25,6 +25,7 @@ import com.velocitypowered.api.event.Subscribe
 import icu.h2l.api.db.InGameProfileCandidate
 import icu.h2l.api.event.profile.InGameProfileLookupEvent
 import icu.h2l.api.profile.HyperZoneUserService
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
 import icu.h2l.login.auth.online.db.EntryDatabaseHelper
 import icu.h2l.login.auth.online.manager.EntryConfigManager
 
@@ -43,6 +44,8 @@ class YggdrasilProfileLookupListener(
     fun onProfileChannelLookup(event: InGameProfileLookupEvent) {
         entryConfigManager.getAllConfigs().values.forEach { config ->
             val entryId = config.id.lowercase()
+            val external = YggdrasilExternalEntryRegistry.find(entryId)
+            val channelName = external?.profileChannel?.takeIf { it.isNotBlank() } ?: "yggdrasil"
             entryDatabaseHelper.findEntriesByProfileId(entryId, event.userUUID).forEach { record ->
                 val resolvedUuid = if (config.yggdrasil.passYggdrasilUuidToProfileResolve) {
                     record.uuid
@@ -51,7 +54,7 @@ class YggdrasilProfileLookupListener(
                 }
                 event.contribute(
                     InGameProfileCandidate(
-                        channel = "yggdrasil",
+                        channel = channelName,
                         name = record.name,
                         uuid = resolvedUuid,
                         channelEntry = entryId,

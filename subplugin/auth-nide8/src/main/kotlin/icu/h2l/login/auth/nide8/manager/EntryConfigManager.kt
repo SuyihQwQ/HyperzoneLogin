@@ -29,7 +29,6 @@ import icu.h2l.api.log.info
 import icu.h2l.api.util.ConfigLoader
 import icu.h2l.login.auth.nide8.config.EntryConfig
 import icu.h2l.login.auth.nide8.config.Nide8Debug
-import icu.h2l.login.auth.nide8.events.EntryRegisterEvent
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
@@ -159,8 +158,6 @@ class EntryConfigManager(
             registerEntryConfigAccess(config, path)
             Nide8Debug.log { "成功加载配置: $configName (ID: ${config.id}, Name: ${config.name}, Url: $resolvedUrl)" }
 
-            // 发布 Entry 注册事件，并等待相关注册与建表逻辑完成
-            proxyServer.eventManager.fire(EntryRegisterEvent(configName, config)).join()
         } catch (e: Exception) {
             error(e) { "加载配置文件 ${path.fileName} 时出错: ${e.message}" }
         }

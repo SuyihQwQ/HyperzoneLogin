@@ -49,11 +49,14 @@ class YggdrasilHyperZoneCredential(
     private val registrationName: String = authenticatedName,
     private val entryName: String = entryId,
     private val official: Boolean = false,
+    private val channelIdOverride: String? = null,
+    private val loginMethodOverride: HyperZoneLoginMethod? = null,
 ) : HyperZoneCredential, IPropertiesHolder by PropertiesHolder() {
-    override val channelId: String = ChannelIdUtil.getChannelId(entryId)
+    override val channelId: String = channelIdOverride?.trim()?.takeIf { it.isNotEmpty() }
+        ?: ChannelIdUtil.getChannelId(entryId)
     override val credentialId: String = "$entryId:$authenticatedUUID"
 
-    override val loginMethod: HyperZoneLoginMethod = HyperZoneLoginMethod(
+    override val loginMethod: HyperZoneLoginMethod = loginMethodOverride ?: HyperZoneLoginMethod(
         kind = if (official) HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL else HyperZoneLoginMethodKind.YGGDRASIL_SKIN_SITE,
         detail = entryName,
     )
@@ -150,6 +153,8 @@ class YggdrasilHyperZoneCredential(
             registrationName = newRegistrationName,
             entryName = entryName,
             official = official,
+            channelIdOverride = channelIdOverride,
+            loginMethodOverride = loginMethodOverride,
         )
     }
 

@@ -36,7 +36,7 @@ HyperZoneLogin 适合需要统一认证入口的代理服网络，例如：
 |---|---|---|
 | 本地 / 离线账号 | `auth-offline` | 支持注册、登录、改密、注销、邮箱找回、短期 session 自动登录，以及可选 TOTP 二步验证 |
 | Yggdrasil 在线认证 | `auth-yggd` | 支持 Mojang 风格或兼容 Yggdrasil 的认证服务，并可配置多个 Entry |
-| MC统一通行证认证 | `auth-nide8` | Nide8Auth（MC统一通行证）的 Yggdrasil 兼容验证，作为独立登录方式模块 |
+| MC统一通行证认证 | `auth-nide8` | Nide8Auth（MC统一通行证）独立模块，依赖 auth-yggd 认证并排在自带 Yggdrasil 入口之后 |
 | Floodgate / Bedrock 认证 | `auth-floodgate` | 识别通过 Floodgate 接入的 Bedrock 玩家，作为可信认证渠道接入统一流程，并把基岩版皮肤接入皮肤管线；配合 [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) 区分网易基岩版 |
 
 ## 其它可选模块

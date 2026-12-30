@@ -3,6 +3,6 @@
   "name": "HyperZoneLogin - Auth Nide8",
   "version": "${pluginVersion}",
   "authors": ["SuyihQwQ"],
-  "dependencies": [{"id":"hyperzonelogin","optional":false}],
+  "dependencies": [{"id":"hyperzonelogin","optional":false},{"id":"hzl-auth-yggd","optional":false}],
   "main": "icu.h2l.login.auth.nide8.AuthNide8Bootstrap"
 }

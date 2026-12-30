@@ -27,6 +27,7 @@ import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.net.HttpClients
 import icu.h2l.api.net.ProxySettings
 import icu.h2l.api.profile.HyperZoneUserService
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
 import icu.h2l.login.auth.online.config.EntryConfig
 import icu.h2l.login.auth.online.config.YggdrasilConfigLoader
 import icu.h2l.login.auth.online.config.YggdrasilDebug
@@ -76,6 +77,12 @@ class YggdrasilRemoteAuthService(
          * entry 出网客户端默认连接超时上限（5 秒）；实际取 min(entry timeout, 5s)。
          */
         const val ENTRY_CONNECT_TIMEOUT_MILLIS = 5_000L
+
+        /**
+         * 第二阶段外部入口（Nide8）至少预留的预算上限；自带 Yggdrasil 入口失败后
+         * 仍有时间尝试外部入口，同时避免自带入口长时间等待导致 Nide8 无预算。
+         */
+        const val EXTERNAL_ENTRY_RESERVE_MILLIS = 3_000L
     }
     private val gson: Gson = VelocityGson.INSTANCE
 
@@ -174,16 +181,50 @@ class YggdrasilRemoteAuthService(
         context: YggdrasilAuthRequestContext,
         timeoutMillis: Long
     ): YggdrasilAuthResult {
-        val secondBatchRequests = buildAuthRequests(entryConfigManager.getAllConfigs().values.toList())
-        if (secondBatchRequests.isEmpty()) {
+        val allConfigs = entryConfigManager.getAllConfigs().values.toList()
+        if (allConfigs.isEmpty()) {
             return YggdrasilAuthResult.NoEntriesConfigured
+        }
+
+        // 外部 Yggdrasil 兼容入口（如 auth-nide8）依赖 auth-yggd 的认证编排，
+        // 但尝试顺序必须排在自带 Yggdrasil 入口之后：自带入口全部失败/未命中时才进入外部阶段。
+        val builtInConfigs = allConfigs.filterNot { YggdrasilExternalEntryRegistry.isExternal(it.id) }
+        val externalConfigs = allConfigs.filter { YggdrasilExternalEntryRegistry.isExternal(it.id) }
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis.coerceAtLeast(1))
+
+        if (builtInConfigs.isNotEmpty()) {
+            val builtInBudget = if (externalConfigs.isEmpty()) {
+                timeoutMillis.coerceAtLeast(1)
+            } else {
+                val reserve = (timeoutMillis / 3).coerceIn(1L, EXTERNAL_ENTRY_RESERVE_MILLIS)
+                (timeoutMillis - reserve).coerceAtLeast(1)
+            }
+            val builtInResult = executeAuthRequests(
+                context = context,
+                requests = buildAuthRequests(builtInConfigs),
+                timeoutMillis = builtInBudget,
+                batchName = "第二批次(Yggdrasil)"
+            )
+            if (builtInResult is YggdrasilAuthResult.Success || externalConfigs.isEmpty()) {
+                return builtInResult
+            }
+            val remaining = remainingMillis(deadlineNanos)
+            if (remaining <= 0) {
+                return builtInResult
+            }
+            return executeAuthRequests(
+                context = context,
+                requests = buildAuthRequests(externalConfigs),
+                timeoutMillis = remaining,
+                batchName = "第二批次(Nide8)"
+            )
         }
 
         return executeAuthRequests(
             context = context,
-            requests = secondBatchRequests,
-            timeoutMillis = timeoutMillis,
-            batchName = "第二批次"
+            requests = buildAuthRequests(externalConfigs),
+            timeoutMillis = remainingMillis(deadlineNanos).coerceAtLeast(1),
+            batchName = "第二批次(Nide8)"
         )
     }
 

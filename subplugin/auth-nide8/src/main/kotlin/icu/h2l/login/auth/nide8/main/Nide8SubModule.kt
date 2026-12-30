@@ -22,125 +22,79 @@
 package icu.h2l.login.auth.nide8.main
 
 import icu.h2l.api.HyperZoneApi
-import icu.h2l.api.db.HyperZoneDatabaseManager
-import icu.h2l.api.db.table.UserTable
+import icu.h2l.api.log.warn
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
-import icu.h2l.api.player.BackendAttemptListOverrideRegistry
 import icu.h2l.api.player.HyperZoneLoginMethod
 import icu.h2l.api.player.HyperZoneLoginMethodKind
-import icu.h2l.api.profile.HyperZoneUserServiceProvider
-import icu.h2l.api.profile.ProfileRegistrationMethodResolution
-import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
-import icu.h2l.api.profile.UserMergeHandler
-import icu.h2l.api.profile.UserMergeHandlerRegistry
+import icu.h2l.login.auth.nide8.config.EntryConfig
 import icu.h2l.login.auth.nide8.config.Nide8ConfigLoader
-import icu.h2l.login.auth.nide8.config.Nide8Debug
-import icu.h2l.login.auth.nide8.db.EntryDatabaseHelper
-import icu.h2l.login.auth.nide8.db.EntryTableManager
-import icu.h2l.login.auth.nide8.listener.AuthListener
-import icu.h2l.login.auth.nide8.listener.Nide8ProfileLookupListener
 import icu.h2l.login.auth.nide8.manager.EntryConfigManager
-import icu.h2l.login.auth.nide8.manager.Nide8AuthModule
 import icu.h2l.login.auth.nide8.util.ChannelIdUtil
-import java.util.*
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntry
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
+import icu.h2l.login.auth.online.config.EntryConfig as YggdrasilEntryConfig
 
+/**
+ * MC统一通行证（Nide8Auth）模块。
+ *
+ * 该模块现在作为 auth-yggd 的外部 Yggdrasil 入口提供者：只负责读取 Nide8 配置、
+ * 生成 hasJoined URL，并把入口注册到 [YggdrasilExternalEntryRegistry]。
+ * 实际认证编排、Entry 表、凭证/绑定、提示消息和重试顺序统一由 auth-yggd 处理，
+ * 且外部入口排在 auth-yggd 自带入口之后，避免两个认证模块并发触发重复提示。
+ */
 class Nide8SubModule : HyperSubModule {
-    lateinit var entryConfigManager: EntryConfigManager
-    lateinit var entryTableManager: EntryTableManager
-    lateinit var nide8AuthModule: Nide8AuthModule
-
     override fun register(api: HyperZoneApi) {
-        val proxy = api.proxy
         val dataDirectory = api.dataDirectory
-        val databaseManager: HyperZoneDatabaseManager = api.databaseManager
         HyperZoneModuleMessageResources.copyBundledLocales(dataDirectory, "auth-nide8", javaClass.classLoader)
 
-        val moduleConfig = Nide8ConfigLoader.load(dataDirectory)
-        Nide8Debug.configure(moduleConfig.debug)
+        // 保持原有 auth-nide8.toml 模块配置文件存在（debug 等模块级配置）；认证编排使用 auth-yggd 配置。
+        Nide8ConfigLoader.load(dataDirectory)
 
-        val entryConfigManager = EntryConfigManager(dataDirectory, proxy)
-        val entryTableManager = EntryTableManager(
-            databaseManager = databaseManager,
-            tablePrefix = databaseManager.tablePrefix,
-            userTable = UserTable(databaseManager.tablePrefix)
-        )
-
-        proxy.eventManager.register(api, entryTableManager)
-
+        val entryConfigManager = EntryConfigManager(dataDirectory, api.proxy)
         entryConfigManager.loadAllConfigs()
-
-        entryConfigManager.getAllConfigs().forEach { (_, entry) ->
-            api.credentialChannelRegistry.registerChannel(ChannelIdUtil.getChannelId(entry.id))
-            val key = ChannelIdUtil.getChannelId(entry.id).lowercase()
-            BackendAttemptListOverrideRegistry.registerProvider(key) {
-                val cfg = entryConfigManager.getConfigById(entry.id)?.backendAttemptList
-                if (cfg == null) null else BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
-            }
+        val entries = entryConfigManager.getAllConfigs().values
+        if (entries.isEmpty()) {
+            warn { "auth-nide8 未找到有效入口；请在 auth-nide8/nide8.toml 配置 32 位 server-id" }
+            return
         }
-
-        val userService = HyperZoneUserServiceProvider.get()
-        val entryDatabaseHelper = EntryDatabaseHelper(
-            databaseManager = databaseManager,
-            entryTableManager = entryTableManager,
-        )
-        ProfileRegistrationMethodResolverRegistry.register(priority = 100) { user, activeProfile ->
-            val activeUuid = activeProfile?.uuid
-            if (activeUuid == null) return@register null
-            val matched = entryConfigManager.getAllConfigs().values.firstOrNull { entry ->
-                entryDatabaseHelper.findEntriesByProfileId(entry.id, user.id).any { it.uuid == activeUuid }
-            } ?: return@register null
-            val method = HyperZoneLoginMethod(
-                kind = HyperZoneLoginMethodKind.NIDE8,
-                detail = matched.name,
-            )
-            ProfileRegistrationMethodResolution(
-                loginMethod = method,
-                attemptListKey = ChannelIdUtil.getChannelId(matched.id).lowercase(),
-            )
+        entries.forEach { source ->
+            YggdrasilExternalEntryRegistry.register(toExternalEntry(source))
         }
-        UserMergeHandlerRegistry.register(object : UserMergeHandler {
-            override val handlerId: String = "auth-nide8"
-
-            override fun migrateUserBindings(sourceUserUUID: UUID, targetUserUUID: UUID) {
-                if (!entryDatabaseHelper.migrateUserBindings(sourceUserUUID, targetUserUUID)) {
-                    throw IllegalStateException("Nide8 入口绑定迁移失败")
-                }
-            }
-        })
-
-        val nide8AuthModule = Nide8AuthModule(
-            proxy = proxy,
-            entryConfigManager = entryConfigManager,
-            databaseManager = databaseManager,
-            entryTableManager = entryTableManager,
-            entryDatabaseHelper = entryDatabaseHelper,
-            userService = userService,
-            playerAccessor = api.hyperZonePlayers
-        )
-        val authListener = AuthListener(nide8AuthModule)
-
-        proxy.eventManager.register(api, authListener)
-        proxy.eventManager.register(
-            api,
-            Nide8ProfileLookupListener(
-                entryConfigManager = entryConfigManager,
-                entryDatabaseHelper = entryDatabaseHelper,
-                userService = userService,
-            )
-        )
-
-        this.entryConfigManager = entryConfigManager
-        this.entryTableManager = entryTableManager
-        this.nide8AuthModule = nide8AuthModule
-
     }
 
-    private fun isOfficialEntry(entryId: String, entry: icu.h2l.login.auth.nide8.config.EntryConfig): Boolean {
-        if (entryId.equals("mojang", ignoreCase = true)) return true
-        val url = entry.nide8.resolvedUrl
-        val host = Regex("^https?://([^/]+)").find(url)?.groupValues?.getOrNull(1) ?: return false
-        return host.equals("sessionserver.mojang.com", ignoreCase = true) ||
-            host.endsWith(".mojang.com", ignoreCase = true)
+    private fun toExternalEntry(source: EntryConfig): YggdrasilExternalEntry {
+        val entryId = source.id.trim().lowercase().ifEmpty { "nide8" }
+        val yggdrasilConfig = YggdrasilEntryConfig().apply {
+            id = entryId
+            name = source.name.trim().ifEmpty { "MC统一通行证" }
+            backendAttemptList = YggdrasilEntryConfig.BackendAttemptListConfig().apply {
+                enabled = source.backendAttemptList.enabled
+                servers = source.backendAttemptList.servers.toMutableList()
+            }
+            yggdrasil = YggdrasilEntryConfig.YggdrasilAuthConfig().apply {
+                url = source.nide8.resolvedUrl
+                passYggdrasilUuidToProfileResolve = source.nide8.passNide8UuidToProfileResolve
+                timeout = source.nide8.timeout
+                retry = source.nide8.retry
+                retryDelay = source.nide8.retryDelay
+                proxy = YggdrasilEntryConfig.ProxyConfig().apply {
+                    type = source.nide8.proxy.type
+                    hostname = source.nide8.proxy.hostname
+                    port = source.nide8.proxy.port
+                    username = source.nide8.proxy.username
+                    password = source.nide8.proxy.password
+                }
+            }
+        }
+        return YggdrasilExternalEntry(
+            config = yggdrasilConfig,
+            loginMethod = HyperZoneLoginMethod(
+                kind = HyperZoneLoginMethodKind.NIDE8,
+                detail = yggdrasilConfig.name,
+            ),
+            channelId = ChannelIdUtil.getChannelId(entryId),
+            profileChannel = "nide8",
+        )
     }
 }

@@ -27,6 +27,7 @@ import icu.h2l.api.config.HZLConfigRegistry
 import icu.h2l.api.log.error
 import icu.h2l.api.log.info
 import icu.h2l.api.util.ConfigLoader
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
 import icu.h2l.login.auth.online.config.EntryConfig
 import icu.h2l.login.auth.online.config.YggdrasilDebug
 import icu.h2l.login.auth.online.events.EntryRegisterEvent
@@ -260,7 +261,18 @@ class EntryConfigManager(
      * 获取所有加载的配置（含热重载后的最新值）
      */
     fun getAllConfigs(): Map<String, EntryConfig> {
-        return entryConfigs.mapValues { (_, base) -> latestConfig(base) }
+        val merged = LinkedHashMap<String, EntryConfig>()
+        entryConfigs.forEach { (key, base) ->
+            merged[key] = latestConfig(base)
+        }
+        val builtInIds = entryConfigs.values.map { it.id.trim().lowercase() }.toSet()
+        YggdrasilExternalEntryRegistry.all().forEach { external ->
+            val id = external.config.id.trim().lowercase()
+            if (id.isNotEmpty() && id !in builtInIds) {
+                merged.putIfAbsent(id, external.config)
+            }
+        }
+        return merged
     }
 
     /**
@@ -268,6 +280,7 @@ class EntryConfigManager(
      */
     fun getConfig(name: String): EntryConfig? {
         return entryConfigs[name]?.let(::latestConfig)
+            ?: YggdrasilExternalEntryRegistry.find(name)?.config
     }
 
     /**
@@ -277,6 +290,11 @@ class EntryConfigManager(
         return entryConfigs.values
             .find { it.id.equals(id, ignoreCase = true) }
             ?.let(::latestConfig)
+            ?: YggdrasilExternalEntryRegistry.find(id)?.config
+    }
+
+    fun isBuiltInConfig(entryId: String): Boolean {
+        return entryConfigs.values.any { it.id.equals(entryId, ignoreCase = true) }
     }
 
     /**

@@ -25,6 +25,7 @@ import icu.h2l.api.db.InGameProfileCandidate
 import icu.h2l.api.log.warn
 import icu.h2l.api.player.HyperZonePlayer
 import icu.h2l.api.profile.HyperZoneUserService
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
 import icu.h2l.login.auth.online.config.YggdrasilConfigLoader
 import icu.h2l.login.auth.online.config.YggdrasilDebug
 import icu.h2l.login.auth.online.credential.YggdrasilHyperZoneCredential
@@ -420,6 +421,7 @@ class YggdrasilCredentialService(
     ): YggdrasilHyperZoneCredential {
         val entryConfig = entryConfigManager.getConfigById(entryId)
         val entryName = entryConfig?.name?.trim()?.takeIf { it.isNotEmpty() } ?: entryId
+        val external = YggdrasilExternalEntryRegistry.find(entryId)
         return YggdrasilHyperZoneCredential(
             entryDatabaseHelper = entryDatabaseHelper,
             entryId = entryId,
@@ -430,6 +432,8 @@ class YggdrasilCredentialService(
             registrationName = registrationName,
             entryName = entryName,
             official = isOfficialEntry(entryId, entryConfig),
+            channelIdOverride = external?.channelId,
+            loginMethodOverride = external?.loginMethod,
         )
     }
 

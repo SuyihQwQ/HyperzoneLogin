@@ -22,8 +22,10 @@
 package icu.h2l.login.auth.online.main
 
 import icu.h2l.api.HyperZoneApi
+import com.velocitypowered.api.proxy.ProxyServer
 import icu.h2l.api.db.HyperZoneDatabaseManager
 import icu.h2l.api.db.table.UserTable
+import icu.h2l.api.log.warn
 import icu.h2l.api.message.HyperZoneModuleMessageResources
 import icu.h2l.api.module.HyperSubModule
 import icu.h2l.api.player.BackendAttemptListOverrideRegistry
@@ -34,10 +36,13 @@ import icu.h2l.api.profile.ProfileRegistrationMethodResolution
 import icu.h2l.api.profile.ProfileRegistrationMethodResolverRegistry
 import icu.h2l.api.profile.UserMergeHandler
 import icu.h2l.api.profile.UserMergeHandlerRegistry
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntry
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
 import icu.h2l.login.auth.online.config.YggdrasilConfigLoader
 import icu.h2l.login.auth.online.config.YggdrasilDebug
 import icu.h2l.login.auth.online.db.EntryDatabaseHelper
 import icu.h2l.login.auth.online.db.EntryTableManager
+import icu.h2l.login.auth.online.events.EntryRegisterEvent
 import icu.h2l.login.auth.online.listener.AuthListener
 import icu.h2l.login.auth.online.listener.YggdrasilProfileLookupListener
 import icu.h2l.login.auth.online.manager.EntryConfigManager
@@ -49,6 +54,9 @@ class YggdrasilSubModule : HyperSubModule {
     lateinit var entryConfigManager: EntryConfigManager
     lateinit var entryTableManager: EntryTableManager
     lateinit var yggdrasilAuthModule: YggdrasilAuthModule
+    private var externalApi: HyperZoneApi? = null
+    private var externalProxy: ProxyServer? = null
+    private val attachedExternalEntryIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override fun register(api: HyperZoneApi) {
         val proxy = api.proxy
@@ -71,6 +79,9 @@ class YggdrasilSubModule : HyperSubModule {
         entryConfigManager.loadAllConfigs()
 
         entryConfigManager.getAllConfigs().forEach { (_, entry) ->
+            if (YggdrasilExternalEntryRegistry.isExternal(entry.id)) {
+                return@forEach
+            }
             api.credentialChannelRegistry.registerChannel(ChannelIdUtil.getChannelId(entry.id))
             val key = ChannelIdUtil.getChannelId(entry.id).lowercase()
             BackendAttemptListOverrideRegistry.registerProvider(key) {
@@ -90,7 +101,8 @@ class YggdrasilSubModule : HyperSubModule {
             val matched = entryConfigManager.getAllConfigs().values.firstOrNull { entry ->
                 entryDatabaseHelper.findEntriesByProfileId(entry.id, user.id).any { it.uuid == activeUuid }
             } ?: return@register null
-            val method = HyperZoneLoginMethod(
+            val external = YggdrasilExternalEntryRegistry.find(matched.id)
+            val method = external?.loginMethod ?: HyperZoneLoginMethod(
                 kind = if (isOfficialEntry(matched.id, matched)) {
                     HyperZoneLoginMethodKind.YGGDRASIL_OFFICIAL
                 } else {
@@ -100,7 +112,7 @@ class YggdrasilSubModule : HyperSubModule {
             )
             ProfileRegistrationMethodResolution(
                 loginMethod = method,
-                attemptListKey = ChannelIdUtil.getChannelId(matched.id).lowercase(),
+                attemptListKey = (external?.channelId ?: ChannelIdUtil.getChannelId(matched.id)).lowercase(),
             )
         }
         UserMergeHandlerRegistry.register(object : UserMergeHandler {
@@ -137,7 +149,42 @@ class YggdrasilSubModule : HyperSubModule {
         this.entryConfigManager = entryConfigManager
         this.entryTableManager = entryTableManager
         this.yggdrasilAuthModule = yggdrasilAuthModule
+        this.externalApi = api
+        this.externalProxy = proxy
 
+        // 外部 Yggdrasil 兼容模块（如 auth-nide8）在自身 register 阶段注册入口；
+        // 这里重放已注册入口，并持续监听后续注册，把入口表/渠道/分流配置接入 auth-yggd。
+        YggdrasilExternalEntryRegistry.onRegister { entry ->
+            attachExternalEntry(entry)
+        }
+    }
+
+    private fun attachExternalEntry(entry: YggdrasilExternalEntry) {
+        val config = entry.config
+        val id = config.id.trim().lowercase()
+        if (id.isEmpty()) {
+            return
+        }
+        if (entryConfigManager.isBuiltInConfig(id)) {
+            warn { "外部 Yggdrasil 入口 $id 与 auth-yggd 自带入口重名，已跳过" }
+            return
+        }
+        if (!attachedExternalEntryIds.add(id)) {
+            return
+        }
+        val api = externalApi ?: return
+        val proxy = externalProxy ?: return
+        val channelId = entry.channelId.trim().ifEmpty { ChannelIdUtil.getChannelId(id) }
+        api.credentialChannelRegistry.registerChannel(channelId)
+        BackendAttemptListOverrideRegistry.registerProvider(channelId.lowercase()) {
+            val cfg = entryConfigManager.getConfigById(id)?.backendAttemptList
+            if (cfg == null) null else BackendAttemptListOverrideRegistry.Rule(cfg.enabled, cfg.servers)
+        }
+        runCatching {
+            proxy.eventManager.fire(EntryRegisterEvent(id, config)).join()
+        }.onFailure { throwable ->
+            warn { "外部 Yggdrasil 入口 $id 注册入口表失败: ${throwable.message}" }
+        }
     }
 
     private fun isOfficialEntry(entryId: String, entry: icu.h2l.login.auth.online.config.EntryConfig): Boolean {

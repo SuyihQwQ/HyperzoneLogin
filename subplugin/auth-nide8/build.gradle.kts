@@ -26,6 +26,7 @@ plugins {
 dependencies {
     // Build as standalone plugin; api is provided at runtime by the main plugin
     compileOnly(project(":api"))
+    compileOnly(project(":subplugin:auth-yggd"))
 //    VC
     compileOnly(libs.velocityApi)
     compileOnly(libs.nettyAll)

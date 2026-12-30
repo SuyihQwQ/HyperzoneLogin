@@ -337,7 +337,11 @@ class HyperZoneLoginMain(
         registerEmbeddedModule(EmbeddedModuleRegistry.authFloodgate, coreConfig.modules.authFloodgate)
         registerEmbeddedModule(EmbeddedModuleRegistry.authOffline, coreConfig.modules.authOffline)
         registerEmbeddedModule(EmbeddedModuleRegistry.authYggd, coreConfig.modules.authYggd)
-        registerEmbeddedModule(EmbeddedModuleRegistry.authNide8, coreConfig.modules.authNide8)
+        val nide8Enabled = coreConfig.modules.authNide8 && coreConfig.modules.authYggd
+        if (coreConfig.modules.authNide8 && !coreConfig.modules.authYggd) {
+            logger.warn("auth-nide8 依赖 auth-yggd 认证模块，但 core.toml 中 auth-yggd=false，已跳过 auth-nide8")
+        }
+        registerEmbeddedModule(EmbeddedModuleRegistry.authNide8, nide8Enabled)
         registerEmbeddedModule(EmbeddedModuleRegistry.safe, coreConfig.modules.safe)
         registerEmbeddedModule(EmbeddedModuleRegistry.profileSkin, coreConfig.modules.profileSkin)
         registerEmbeddedModule(EmbeddedModuleRegistry.dataMerge, coreConfig.modules.dataMerge)

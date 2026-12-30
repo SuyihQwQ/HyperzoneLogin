@@ -25,6 +25,7 @@ Auth Yggdrasil 模块 (hzl-auth-yggd)
   - `YggdrasilAuthModule` 负责发起并管理并发的验证请求，使用 Java HttpClient（超时配置）、协程（kotlinx.coroutines）做异步并发处理，并维护 per-player 的临时状态（authResults、inFlightAuthJobs 等）。
   - 验证分两批：第一批优先查询数据库中已有的 Entry 记录并向这些 Entry 发起请求；若未命中或失败，再向所有配置的 Entry 并发请求。成功后会回调当前等待区玩家上下文并可能创建/绑定 profile。
   - 每个 `auth-yggd/*.toml` 都可以单独配置 `yggdrasil.passYggdrasilUuidToProfileResolve`；默认 `true`，表示在 `canCreate(...)` / `create(...)` 时透传远端可信 UUID，关闭后改传 `null`，由核心侧回退到本地 remap UUID。
+- 支持外部 Yggdrasil 兼容入口（`YggdrasilExternalEntryRegistry`）：其他模块（如 `auth-nide8`）可注册额外入口，自带入口之后尝试；条目顺序、提示消息和 Entry 表仍由本模块统一管理，避免多个认证模块各自 claim 造成重复提示。
   - 多入口时，第一批次（其他入口）失败不再向玩家发送中间提示，仅写入调试日志；失败原因对玩家只显示中文原因与下一步建议，不显示 HTTP 状态码、异常信息等英文技术细节。
   - 阻塞认证失败回落到等待区后的自动重派发（`onAuthServerJoined`）会跳过本次会话已做过的 Yggdrasil 验证，避免重复提示和“先通过、后失败”的矛盾结果；`/hzl re`、`/rename` 触发的显式重试仍会重新验证。
   - 认证通过但当前名称/身份无法建档时，模块会提交未绑定凭证（`VERIFIED_UNBOUND`），玩家可继续使用 `/rename` 或 `/bindcode use`。

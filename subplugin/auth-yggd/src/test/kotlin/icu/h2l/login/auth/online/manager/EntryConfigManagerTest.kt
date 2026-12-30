@@ -25,6 +25,9 @@ import com.velocitypowered.api.event.EventManager
 import com.velocitypowered.api.proxy.ProxyServer
 import icu.h2l.api.log.HyperZoneLogApi
 import icu.h2l.api.log.HyperZoneLogger
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntry
+import icu.h2l.login.auth.online.api.YggdrasilExternalEntryRegistry
+import icu.h2l.login.auth.online.config.EntryConfig
 import icu.h2l.login.auth.online.events.EntryRegisterEvent
 import io.mockk.every
 import io.mockk.mockk
@@ -39,6 +42,42 @@ import java.util.concurrent.CompletableFuture
 class EntryConfigManagerTest {
     @TempDir
     lateinit var tempDir: Path
+
+    @Test
+    fun `external entries are appended after built-in entries and resolved by id`() {
+        val eventManager = mockk<EventManager>(relaxed = true)
+        every { eventManager.fire(any<EntryRegisterEvent>()) } returns CompletableFuture.completedFuture(null)
+        val proxy = mockk<ProxyServer>(relaxed = true)
+        every { proxy.eventManager } returns eventManager
+
+        val manager = EntryConfigManager(tempDir, proxy)
+        manager.loadAllConfigs()
+        val builtInKeys = manager.getAllConfigs().keys.toList()
+
+        val externalConfig = EntryConfig().apply {
+            id = "nide8"
+            name = "MC统一通行证"
+            yggdrasil = EntryConfig.YggdrasilAuthConfig().apply {
+                url = "https://example.invalid/sessionserver/session/minecraft/hasJoined?username={username}&serverId={serverId}{ip}"
+            }
+        }
+        YggdrasilExternalEntryRegistry.register(
+            YggdrasilExternalEntry(
+                config = externalConfig,
+                channelId = "nide8:nide8",
+                profileChannel = "nide8",
+            )
+        )
+        try {
+            val merged = manager.getAllConfigs()
+            assertTrue(merged.keys.toList().take(builtInKeys.size) == builtInKeys)
+            assertTrue(merged.keys.toList().last() == "nide8")
+            assertNotNull(manager.getConfigById("NIDE8"))
+            assertFalse(manager.isBuiltInConfig("nide8"))
+        } finally {
+            YggdrasilExternalEntryRegistry.clear()
+        }
+    }
 
     @Test
     fun `loads generated entry configs without schema check warnings`() {

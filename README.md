@@ -37,7 +37,7 @@ HyperZoneLogin currently provides these authentication modules:
 |---|---|---|
 | Local / Offline accounts | `auth-offline` | Register, log in, change password, unregister, email recovery, optional short sessions, and optional TOTP 2FA |
 | Yggdrasil authentication | `auth-yggd` | Authenticate with Mojang-style or compatible Yggdrasil services, including configurable multiple entries |
-| MC Unified Pass authentication | `auth-nide8` | Nide8Auth (MC统一通行证) Yggdrasil-compatible verification as a separate login method module |
+| MC Unified Pass authentication | `auth-nide8` | Nide8Auth (MC统一通行证) as a separate module that depends on auth-yggd verification and runs after built-in Yggdrasil entries |
 | Floodgate / Bedrock authentication | `auth-floodgate` | Recognize Floodgate players, treat Bedrock access as a trusted authentication channel, bridge Floodgate skins into the profile pipeline, and distinguish NetEase Bedrock via the [SuyihQwQ/GeyserNetease](https://github.com/SuyihQwQ/GeyserNetease) marker |
 
 In other words, the project is suitable for networks that need one or more of the following:
